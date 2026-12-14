@@ -1,0 +1,2647 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Flexi-Scale Polymer Packaging Line Concept</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600;700&display=swap" rel="stylesheet" />
+
+  <style>
+    * { box-sizing: border-box; user-select: none; }
+    html, body {
+      margin: 0;
+      padding: 0;
+      width: 100%;
+      height: 100%;
+      overflow: hidden;
+      background-color: #0b111a;
+      font-family: 'Inter', -apple-system, BlinkMacSystemFont, sans-serif;
+    }
+    #canvas-container {
+      position: fixed;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+      z-index: 0;
+      touch-action: none; /* one-finger orbit, two-finger pinch/pan on phones */
+    }
+    /* Phones: smaller callout badges so pins don't cover the model */
+    @media (max-width: 640px) {
+      .callout-badge { font-size: 9px; padding: 2px 6px; }
+      .callout-stem { height: 14px; }
+    }
+    canvas {
+      display: block;
+      width: 100%;
+      height: 100%;
+      outline: none;
+    }
+    .font-mono-tech {
+      font-family: 'JetBrains Mono', monospace;
+    }
+    /* Custom Glassmorphic SCADA HUD */
+    .hud-glass {
+      background: rgba(13, 20, 32, 0.78);
+      backdrop-filter: blur(14px);
+      -webkit-backdrop-filter: blur(14px);
+      border: 1px solid rgba(148, 163, 184, 0.18);
+      box-shadow: 0 12px 36px -8px rgba(0, 0, 0, 0.55);
+    }
+    .hud-glass-light {
+      background: rgba(255, 255, 255, 0.84);
+      backdrop-filter: blur(14px);
+      -webkit-backdrop-filter: blur(14px);
+      border: 1px solid rgba(15, 23, 42, 0.12);
+      box-shadow: 0 12px 32px -8px rgba(15, 23, 42, 0.15);
+    }
+
+    /* Custom Range Slider */
+    input[type="range"].scada-slider {
+      -webkit-appearance: none;
+      appearance: none;
+      background: transparent;
+      cursor: pointer;
+    }
+    input[type="range"].scada-slider::-webkit-slider-runnable-track {
+      height: 6px;
+      border-radius: 999px;
+      background: linear-gradient(90deg, #0284c7, #38bdf8);
+    }
+    input[type="range"].scada-slider::-webkit-slider-thumb {
+      -webkit-appearance: none;
+      appearance: none;
+      margin-top: -5px;
+      background-color: #f8fafc;
+      border: 2px solid #0284c7;
+      height: 16px;
+      width: 16px;
+      border-radius: 999px;
+      box-shadow: 0 2px 6px rgba(0,0,0,0.4);
+      transition: transform 0.12s ease;
+    }
+    input[type="range"].scada-slider::-webkit-slider-thumb:hover {
+      transform: scale(1.15);
+    }
+
+    /* Callout Pin Styling */
+    .callout-pin {
+      position: absolute;
+      transform: translate(-50%, -100%);
+      pointer-events: auto;
+      cursor: pointer;
+      transition: opacity 0.2s ease, transform 0.15s ease;
+      z-index: 15;
+    }
+    .callout-pin:hover {
+      z-index: 25;
+      transform: translate(-50%, -104%) scale(1.05);
+    }
+    .callout-dot {
+      width: 10px;
+      height: 10px;
+      border-radius: 9999px;
+      background: #38bdf8;
+      border: 2px solid #0f172a;
+      box-shadow: 0 0 0 3px rgba(56, 189, 248, 0.35);
+      margin: 0 auto;
+    }
+    .callout-stem {
+      width: 1.5px;
+      height: 22px;
+      background: linear-gradient(to top, #38bdf8, rgba(56, 189, 248, 0.4));
+      margin: 0 auto;
+    }
+    .callout-badge {
+      background: rgba(15, 23, 42, 0.88);
+      color: #f1f5f9;
+      border: 1px solid rgba(56, 189, 248, 0.45);
+      padding: 3px 8px;
+      border-radius: 6px;
+      font-size: 11px;
+      font-weight: 600;
+      white-space: nowrap;
+      box-shadow: 0 4px 12px rgba(0,0,0,0.4);
+      display: flex;
+      align-items: center;
+      gap: 5px;
+    }
+    .callout-pin.active .callout-badge {
+      background: #0284c7;
+      border-color: #bae6fd;
+      color: #ffffff;
+    }
+    .callout-pin.active .callout-dot {
+      background: #facc15;
+      box-shadow: 0 0 0 4px rgba(250, 204, 21, 0.45);
+    }
+
+    /* Scrollbar styling for right drawer on small viewports */
+    ::-webkit-scrollbar { width: 4px; height: 4px; }
+    ::-webkit-scrollbar-track { background: transparent; }
+    ::-webkit-scrollbar-thumb { background: rgba(148,163,184,0.3); border-radius: 9999px; }
+  </style>
+
+  <!-- ES Module Import Map for Three.js -->
+  <script type="importmap">
+    {
+      "imports": {
+        "three": "https://cdn.jsdelivr.net/npm/three@0.169.0/build/three.module.js",
+        "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.169.0/examples/jsm/"
+      }
+    }
+  </script>
+</head>
+<body class="text-slate-100 antialiased">
+
+  <!-- 3D Viewport Canvas -->
+  <div id="canvas-container"></div>
+
+  <!-- 3D Projected Callout Pins Layer -->
+  <div id="callout-layer" class="fixed inset-0 pointer-events-none overflow-hidden z-10"></div>
+
+  <!-- TOP HEADER & CAMERA PRESETS BAR -->
+  <header id="hud-header" class="fixed top-2 left-2 right-2 sm:top-3 sm:left-3 sm:right-3 z-20 flex flex-wrap items-center justify-between gap-2 pointer-events-none">
+    <!-- Plant Title & GA Reference Badge -->
+    <div class="hud-glass rounded-xl px-2.5 py-1.5 sm:px-3.5 sm:py-2 flex items-center gap-2 sm:gap-3 pointer-events-auto max-w-full">
+      <!-- Flexi-Scale logo (src set from the embedded logo in the main script) -->
+      <div class="w-9 h-9 sm:w-11 sm:h-11 rounded-lg bg-white border border-slate-300/60 flex items-center justify-center p-0.5 shrink-0">
+        <img id="brand-logo" alt="Flexi-Scale" class="max-w-full max-h-full object-contain" />
+      </div>
+      <div>
+        <div class="flex items-center gap-2">
+          <h1 class="text-[11px] sm:text-sm font-bold tracking-wide text-white uppercase leading-tight">
+            Flexi-Scale Polymer Packaging Line Concept
+          </h1>
+          <span class="hidden md:inline-flex items-center px-1.5 py-0.5 rounded text-[10px] font-mono-tech bg-emerald-500/20 text-emerald-300 border border-emerald-500/30">
+            ● LINE RUNNING
+          </span>
+        </div>
+        <p class="hidden sm:block text-[10px] sm:text-[11px] text-slate-400 font-mono-tech">
+          Flexi-Scale FFS Bagger → Layer Palletizer → Stretch-Hooder → ASRS Outfeed
+        </p>
+      </div>
+      <!-- Full-screen toggle (hidden automatically where the browser/embed does not allow it) -->
+      <button id="btn-fullscreen" title="Full screen" class="hidden ml-1 shrink-0 w-8 h-8 rounded-lg bg-slate-800/80 border border-slate-700 text-slate-200 hover:text-white text-sm leading-none">⛶</button>
+    </div>
+
+    <!-- Camera Presets Strip -->
+    <nav class="hud-glass rounded-xl p-1.5 flex items-center gap-1 overflow-x-auto max-w-full pointer-events-auto" aria-label="Camera Presets">
+      <button data-cam="hero" class="cam-btn active px-2.5 py-1.5 rounded-lg text-[11px] font-medium bg-sky-600 text-white shadow transition whitespace-nowrap">
+        Isometric 3/4
+      </button>
+      <button data-cam="ffs" class="cam-btn px-2.5 py-1.5 rounded-lg text-[11px] font-medium text-slate-300 hover:text-white hover:bg-slate-800/80 transition whitespace-nowrap">
+        FFS Bagging Tower
+      </button>
+      <button data-cam="conveyor" class="cam-btn px-2.5 py-1.5 rounded-lg text-[11px] font-medium text-slate-300 hover:text-white hover:bg-slate-800/80 transition whitespace-nowrap">
+        Conveyor &amp; Infeed
+      </button>
+      <button data-cam="palletizer" class="cam-btn px-2.5 py-1.5 rounded-lg text-[11px] font-medium text-slate-300 hover:text-white hover:bg-slate-800/80 transition whitespace-nowrap">
+        Palletizer Deck
+      </button>
+      <button data-cam="hooder" class="cam-btn px-2.5 py-1.5 rounded-lg text-[11px] font-medium text-slate-300 hover:text-white hover:bg-slate-800/80 transition whitespace-nowrap">
+        Stretch-Hooder
+      </button>
+      <button data-cam="top" class="cam-btn px-2.5 py-1.5 rounded-lg text-[11px] font-medium text-slate-300 hover:text-white hover:bg-slate-800/80 transition whitespace-nowrap">
+        Plant GA Plan
+      </button>
+    </nav>
+  </header>
+
+  <!-- RIGHT COLLAPSIBLE TELEMETRY & CONFIGURATOR PANEL -->
+  <!-- top / max-height are set by layoutHud() so the panel always sits between header and dock -->
+  <aside id="telemetry-panel" class="fixed top-16 right-2 sm:right-3 z-20 w-[calc(100%-16px)] sm:w-80 max-h-[calc(100vh-145px)] overflow-y-auto hud-glass rounded-xl p-3 sm:p-3.5 transition-all duration-200 pointer-events-auto">
+    <div class="flex items-center justify-between pb-2.5 mb-2.5 border-b border-slate-700/70">
+      <div class="flex items-center gap-2">
+        <span class="w-2 h-2 rounded-full bg-sky-400 animate-pulse"></span>
+        <span class="text-xs font-semibold uppercase tracking-wider text-slate-200">SCADA Mass-Balance</span>
+      </div>
+      <button id="toggle-panel-btn" class="text-[11px] text-slate-400 hover:text-white px-2 py-0.5 rounded bg-slate-800/70 border border-slate-700">
+        Minimize
+      </button>
+    </div>
+
+    <div id="telemetry-body" class="space-y-3">
+      <!-- Live KPI Grid -->
+      <div class="grid grid-cols-2 gap-2">
+        <div class="bg-slate-900/70 border border-slate-800 rounded-lg p-2">
+          <div class="text-[10px] uppercase text-slate-400">Bagging Rate</div>
+          <div class="text-base font-bold font-mono-tech text-sky-400" id="kpi-rate">1,800 <span class="text-[10px] font-normal text-slate-400">bags/h</span></div>
+        </div>
+        <div class="bg-slate-900/70 border border-slate-800 rounded-lg p-2">
+          <div class="text-[10px] uppercase text-slate-400">Mass Flow</div>
+          <div class="text-base font-bold font-mono-tech text-emerald-400" id="kpi-tonnage">45.0 <span class="text-[10px] font-normal text-slate-400">t/h</span></div>
+        </div>
+        <div class="bg-slate-900/70 border border-slate-800 rounded-lg p-2">
+          <div class="text-[10px] uppercase text-slate-400">FFS Cycle Time</div>
+          <div class="text-sm font-semibold font-mono-tech text-slate-100" id="kpi-cycle">1.44 <span class="text-[10px] font-normal text-slate-400">s</span></div>
+          <div class="text-[9px] font-mono-tech text-slate-400" id="kpi-interval">bag every 2.00 s</div>
+        </div>
+        <div class="bg-slate-900/70 border border-slate-800 rounded-lg p-2">
+          <div class="text-[10px] uppercase text-slate-400">Pallet Output</div>
+          <div class="text-sm font-semibold font-mono-tech text-amber-300" id="kpi-pltrate">45.0 <span class="text-[10px] font-normal text-slate-400">plt/h</span></div>
+        </div>
+      </div>
+
+      <!-- Live Counters & Pallet Build Progress -->
+      <div class="bg-slate-900/70 border border-slate-800 rounded-lg p-2.5 space-y-2">
+        <div class="flex justify-between text-[11px]">
+          <span class="text-slate-400">Total Bags Sealed:</span>
+          <span class="font-mono-tech font-semibold text-white" id="cnt-bags">0</span>
+        </div>
+        <div class="flex justify-between text-[11px]">
+          <span class="text-slate-400">Palletizer Layer Build:</span>
+          <span class="font-mono-tech font-semibold text-sky-300" id="cnt-layer">Layer 1/8 (0/5 bags)</span>
+        </div>
+        <div class="w-full h-1.5 bg-slate-800 rounded-full overflow-hidden">
+          <div id="pallet-progress-bar" class="h-full bg-gradient-to-r from-sky-500 to-emerald-400 transition-all duration-150" style="width: 0%"></div>
+        </div>
+        <div class="flex justify-between text-[11px]">
+          <span class="text-slate-400">Stretch-Hooded Pallets:</span>
+          <span class="font-mono-tech font-semibold text-emerald-400" id="cnt-pallets">0</span>
+        </div>
+      </div>
+
+      <!-- Bag Weight Preset -->
+      <div>
+        <div class="flex justify-between items-center mb-1">
+          <span class="text-[11px] font-medium text-slate-300">Bag Unit Weight Spec</span>
+          <span class="text-[10px] font-mono-tech text-slate-400">PE/PP Gusseted FFS</span>
+        </div>
+        <div class="grid grid-cols-3 gap-1.5">
+          <button data-weight="20" class="weight-btn py-1.5 rounded-lg text-xs font-mono-tech font-medium bg-slate-800/80 text-slate-300 border border-slate-700 hover:border-slate-500 transition">
+            20 kg
+          </button>
+          <button data-weight="25" class="weight-btn active py-1.5 rounded-lg text-xs font-mono-tech font-semibold bg-sky-600 text-white border border-sky-400 transition">
+            25 kg
+          </button>
+          <button data-weight="50" class="weight-btn py-1.5 rounded-lg text-xs font-mono-tech font-medium bg-slate-800/80 text-slate-300 border border-slate-700 hover:border-slate-500 transition">
+            50 kg
+          </button>
+        </div>
+      </div>
+
+      <!-- Palletizer Layer Count (8–12 layers, 5 bags per layer) -->
+      <div>
+        <div class="flex justify-between items-center mb-1">
+          <span class="text-[11px] font-medium text-slate-300">Palletizer Layers / Pallet</span>
+          <span class="text-[10px] font-mono-tech text-slate-400" id="layer-summary">40 bags • 1,000 kg</span>
+        </div>
+        <div class="grid grid-cols-5 gap-1.5">
+          <button data-layers="8" class="layer-btn active py-1.5 rounded-lg text-xs font-mono-tech font-semibold bg-sky-600 text-white border border-sky-400 transition">8</button>
+          <button data-layers="9" class="layer-btn py-1.5 rounded-lg text-xs font-mono-tech font-medium bg-slate-800/80 text-slate-300 border border-slate-700 hover:border-slate-500 transition">9</button>
+          <button data-layers="10" class="layer-btn py-1.5 rounded-lg text-xs font-mono-tech font-medium bg-slate-800/80 text-slate-300 border border-slate-700 hover:border-slate-500 transition">10</button>
+          <button data-layers="11" class="layer-btn py-1.5 rounded-lg text-xs font-mono-tech font-medium bg-slate-800/80 text-slate-300 border border-slate-700 hover:border-slate-500 transition">11</button>
+          <button data-layers="12" class="layer-btn py-1.5 rounded-lg text-xs font-mono-tech font-medium bg-slate-800/80 text-slate-300 border border-slate-700 hover:border-slate-500 transition">12</button>
+        </div>
+      </div>
+
+      <!-- Visibility & Inspection Toggles -->
+      <div class="space-y-1.5 pt-1 border-t border-slate-800">
+        <label class="flex items-center justify-between text-xs text-slate-300 cursor-pointer py-1">
+          <span>Safety Guards &amp; Catwalks</span>
+          <input id="chk-guards" type="checkbox" checked class="accent-sky-500 w-4 h-4 rounded cursor-pointer" />
+        </label>
+        <label class="flex items-center justify-between text-xs text-slate-300 cursor-pointer py-1">
+          <span>3D Engineering Callout Pins</span>
+          <input id="chk-pins" type="checkbox" checked class="accent-sky-500 w-4 h-4 rounded cursor-pointer" />
+        </label>
+      </div>
+
+      <!-- Environment Lighting Switcher -->
+      <div class="pt-1 border-t border-slate-800">
+        <div class="text-[11px] font-medium text-slate-300 mb-1.5">Facility Lighting Preset</div>
+        <div class="grid grid-cols-3 gap-1">
+          <button data-env="highbay" class="env-btn active py-1 px-1.5 rounded text-[10px] font-medium bg-sky-600 text-white transition">
+            High-Bay
+          </button>
+          <button data-env="blueprint" class="env-btn py-1 px-1.5 rounded text-[10px] font-medium bg-slate-800 text-slate-300 hover:text-white transition">
+            CAD Studio
+          </button>
+          <button data-env="night" class="env-btn py-1 px-1.5 rounded text-[10px] font-medium bg-slate-800 text-slate-300 hover:text-white transition">
+            Night Shift
+          </button>
+        </div>
+      </div>
+    </div>
+  </aside>
+
+  <!-- STATION TECHNICAL SPEC DRAWER (Appears when clicking a 3D Callout Pin) -->
+  <div id="spec-card" class="hidden fixed left-2 sm:left-3 top-20 z-30 w-[calc(100%-16px)] sm:w-80 overflow-y-auto hud-glass rounded-xl p-3 sm:p-3.5 border-l-4 border-l-sky-400 pointer-events-auto">
+    <div class="flex items-start justify-between gap-2 mb-2">
+      <div>
+        <span id="spec-tag" class="text-[10px] font-mono-tech uppercase px-1.5 py-0.5 rounded bg-sky-500/20 text-sky-300">TAG FS-FFS-01</span>
+        <h2 id="spec-title" class="text-sm font-bold text-white mt-1">FFS Bagging Machine</h2>
+        <p id="spec-oem" class="text-[11px] text-slate-400">Flexi-Scale • FFS Bagging System</p>
+      </div>
+      <button id="close-spec-btn" class="text-slate-400 hover:text-white text-xs px-2 py-1 rounded bg-slate-800/80">✕</button>
+    </div>
+    <p id="spec-desc" class="text-xs text-slate-300 leading-relaxed mb-2.5">
+      Vertical form-fill-seal unit forming 25 kg gusseted PE/PP bags from tubular film reels at 1,800 bags/hr nominal (2,000 bags/hr maximum design).
+    </p>
+    <div id="spec-metrics" class="grid grid-cols-2 gap-1.5 text-[11px] font-mono-tech bg-slate-900/80 p-2 rounded-lg border border-slate-800">
+      <!-- Populated dynamically -->
+    </div>
+  </div>
+
+  <!-- BOTTOM CONTROL DOCK -->
+  <footer id="hud-footer" class="fixed bottom-2 left-2 right-2 sm:bottom-3 sm:left-3 sm:right-3 z-20 flex justify-center pointer-events-none">
+    <div class="hud-glass rounded-2xl px-2.5 py-2 sm:px-3.5 sm:py-2.5 flex flex-wrap items-center justify-between gap-2 sm:gap-5 max-w-5xl w-full pointer-events-auto">
+
+      <!-- Throughput Slider -->
+      <div class="flex-1 min-w-[210px] basis-full sm:basis-auto">
+        <div class="flex items-center justify-between text-[11px] mb-1">
+          <span class="font-medium text-slate-300" title="Sets the FFS bagging machine rate only. Conveyors, palletizer and downstream equipment run at a fixed speed sized for 2,000 bags/h.">Bagging Machine Throughput</span>
+          <span class="font-mono-tech font-bold text-sky-400"><span id="slider-rate-val">1,800</span> bags/hr
+            <span id="slider-rate-status" class="ml-1 px-1.5 py-0.5 rounded text-[9px] font-semibold bg-emerald-500/20 text-emerald-300">NOMINAL</span>
+          </span>
+        </div>
+        <!-- Slider capped at the 2,000 bags/h maximum design capacity; notch marks the 1,800 bags/h nominal rate -->
+        <div class="relative">
+          <input id="rate-slider" type="range" min="500" max="2000" step="50" value="1800" class="scada-slider w-full relative z-10" />
+          <div title="Nominal 1,800 bags/h" class="absolute top-1/2 -translate-y-1/2 w-0.5 h-3.5 rounded bg-emerald-400 pointer-events-none z-0"
+               style="left: calc(8px + (100% - 16px) * 0.866667);"></div>
+        </div>
+        <div class="flex justify-between text-[9px] font-mono-tech text-slate-500 mt-0.5">
+          <span>500/h</span>
+          <span><span class="text-emerald-400/90">1,800/h Nominal</span> · <span class="text-amber-400/90">2,000/h Max Design</span></span>
+        </div>
+      </div>
+
+      <!-- Playback & Time-Warp Controls -->
+      <div class="flex items-center gap-1.5">
+        <button id="btn-play" class="px-3 py-1.5 rounded-lg text-xs font-semibold bg-emerald-600 hover:bg-emerald-500 text-white shadow transition flex items-center gap-1.5">
+          <span id="play-icon">❚❚</span> <span id="play-label">Pause</span>
+        </button>
+        <button id="btn-step" title="Advance 1 Bag Cycle" class="px-2.5 py-1.5 rounded-lg text-xs font-medium bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700 transition">
+          Step +1
+        </button>
+        <div class="flex items-center bg-slate-900/90 rounded-lg p-0.5 border border-slate-800 ml-1">
+          <button data-warp="1" class="warp-btn active px-2 py-1 rounded text-[10px] font-mono-tech font-semibold bg-sky-600 text-white">1×</button>
+          <button data-warp="3" class="warp-btn px-2 py-1 rounded text-[10px] font-mono-tech text-slate-400 hover:text-white">3×</button>
+          <button data-warp="8" class="warp-btn px-2 py-1 rounded text-[10px] font-mono-tech text-slate-400 hover:text-white">8×</button>
+        </div>
+      </div>
+
+      <!-- View Mode Switcher -->
+      <div class="flex items-center bg-slate-900/90 rounded-xl p-1 border border-slate-800">
+        <button data-view="production" class="view-btn active px-2.5 py-1.5 rounded-lg text-[11px] font-medium bg-sky-600 text-white transition">
+          Production
+        </button>
+        <button data-view="xray" class="view-btn px-2.5 py-1.5 rounded-lg text-[11px] font-medium text-slate-300 hover:text-white transition">
+          X-Ray<span class="hidden sm:inline"> Cutaway</span>
+        </button>
+        <button data-view="heatmap" class="view-btn px-2.5 py-1.5 rounded-lg text-[11px] font-medium text-slate-300 hover:text-white transition">
+<span class="hidden sm:inline">Flow </span>Heatmap
+        </button>
+      </div>
+
+    </div>
+  </footer>
+
+  <!-- MAIN THREE.JS APPLICATION SCRIPT -->
+  <script type="module">
+    import * as THREE from 'three';
+    import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+    import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
+
+    /**
+     * ============================================================================
+     * 1. SIMULATION STATE & ENGINEERING CONSTANTS (FLEXI-SCALE PACKAGING LINE CONCEPT GA)
+     * ============================================================================
+     * Coordinate System (1 Three.js unit = 1.0 meter):
+     *   X-axis: Left-to-Right sequential process flow (-13.5m to +15.5m)
+     *   Y-axis: Vertical elevation (0.0m = Warehouse Floor Slab)
+     *   Z-axis: Plant Depth / Cross-line axis
+     *
+     * Station X-Coordinates:
+     *   Station 1 (FFS Bagging Tower):      X = -10.5m  (Discharge at X = -8.2m, Y = 0.90m)
+     *   Station 2A (Bag Flattener):         X = -8.2m to -4.2m (Y = 0.90m)
+     *   Station 2B (Metal Det & Checkw.):   X = -4.2m to -2.0m (Y = 0.90m)
+     *   Station 2C (30° Inclined Conveyor): X = -2.0m to +2.5m (Y rises 0.90m -> 3.49m)
+     *   Station 3 (High-Level Palletizer):  X = +2.5m to +7.8m (Deck Y = 3.49m, Hoist X = +6.1m)
+     *   Station 3B (Pallet Outfeed Conv.):  X = +6.1m to +9.8m (Y = 0.70m)
+     *   Station 4 (Automatic StretchHood):  X = +9.8m to +12.8m (Center X = +11.3m, Y = 0.70m)
+     *   Station 5 (ASRS Outfeed Conveyor):  X = +12.8m to +16.5m (Y = 0.70m)
+     */
+    // FFS bagging machine capacity
+    const NOMINAL_BPH = 1800;     // Nominal machine capacity (bags/h)
+    const MAX_DESIGN_BPH = 2000;  // Maximum design capacity (bags/h)
+    const FFS_CYCLE_AT_MAX_S = 1.3; // Form-fill-seal machine cycle at the 2,000 bags/h max rate
+
+    // FFS machine cycle scales with the bagger setpoint: 1.30 s @ 2,000, 1.44 s @ 1,800, 2.60 s @ 1,000.
+    // The bag interval (3,600 / rate) is always longer; the difference is dwell time.
+    function ffsCycleTime(rate = STATE.bagsPerHour) {
+      return FFS_CYCLE_AT_MAX_S * (MAX_DESIGN_BPH / rate);
+    }
+
+    const STATE = {
+      bagsPerHour: NOMINAL_BPH,      // Nominal 1,800 bags/hr (2.00s cycle time); max design 2,000 bags/hr
+      bagWeightKg: 25,        // Nominal 25 kg PE/PP bag
+      layersPerPallet: 8,     // Palletizer layer count, selectable 8–12 (5 bags per layer)
+      timeWarp: 1,            // 1x, 3x, 8x simulation speed multiplier
+      isPlaying: true,
+      stepRequested: false,
+      viewMode: 'production', // 'production' | 'xray' | 'heatmap'
+      envPreset: 'highbay',   // 'highbay' | 'blueprint' | 'night'
+      showGuards: true,
+      showPins: true,
+      totalBagsProduced: 0,
+      totalPalletsWrapped: 0,
+      activeSpecId: null,
+      simTime: 0,
+      spawnAccumulator: 0
+    };
+
+    // Engineering station metadata for interactive 3D callouts
+    const STATIONS = [
+      {
+        id: 'ffs',
+        num: '01',
+        name: 'FFS Bagging Tower',
+        tag: 'FS-FFS-01',
+        oem: 'Flexi-Scale • FFS Bagging System',
+        pos: new THREE.Vector3(-10.5, 5.4, 0),
+        camPos: new THREE.Vector3(-14.5, 5.2, 8.5),
+        camTarget: new THREE.Vector3(-10.2, 3.6, 0),
+        desc: 'High-speed vertical Form-Fill-Seal bagging tower with 2 m³ upper surge hopper, pneumatic net-weigher scale, and floor-mounted pellet return blower.',
+        metrics: [
+          { label: 'Footprint', val: '5.35 × 3.26 m' },
+          { label: 'Tower Height', val: '8.20 m' },
+          { label: 'Nominal Rate', val: '1,800 bags/h' },
+          { label: 'Max Design Rate', val: '2,000 bags/h' },
+          { label: 'FFS Cycle @ Max', val: '1.30 s' },
+          { label: 'Installed Power', val: '20 kW / 5.5 bar' }
+        ]
+      },
+      {
+        id: 'unwind',
+        num: '02',
+        name: 'Film Unwind Spindle',
+        tag: 'REEL-Ø900',
+        oem: 'Flexi-Scale Dual-Arm Unwind Stand',
+        pos: new THREE.Vector3(-13.3, 1.5, 0),
+        camPos: new THREE.Vector3(-16.2, 2.5, 4.2),
+        camTarget: new THREE.Vector3(-12.5, 1.3, 0),
+        desc: 'Cantilevered unwind shaft holding Ø900 mm gusseted tubular PE/PP film reel at 895 mm pass height with automatic web tension dancer rollers.',
+        metrics: [
+          { label: 'Max Reel Ø', val: '900 mm' },
+          { label: 'Film Spec', val: 'PE-Foil FFS' },
+          { label: 'Pass Elevation', val: '895 mm' },
+          { label: 'Bag Size', val: '650×430×170mm' }
+        ]
+      },
+      {
+        id: 'conveyor',
+        num: '03',
+        name: 'Conditioning & Incline Line',
+        tag: 'CONV-2.3 / 2.7',
+        oem: 'Flexi-Scale Bag Conditioning Line',
+        pos: new THREE.Vector3(-1.8, 2.3, 0),
+        camPos: new THREE.Vector3(-3.5, 4.4, 8.8),
+        camTarget: new THREE.Vector3(-2.5, 1.9, 0),
+        desc: '12.15 m transfer train integrating vibrating bag flattener, inline metal detector, checkweigher reject bridge, and 30° cleated incline belt.',
+        metrics: [
+          { label: 'Transfer Run', val: '12,150 mm' },
+          { label: 'Belt Speed', val: '0.80 m/s' },
+          { label: 'Infeed → Deck', val: '0.90 → 3.49 m' },
+          { label: 'QC Sensors', val: 'Metal + Weight' }
+        ]
+      },
+      {
+        id: 'palletizer',
+        num: '04',
+        name: 'High-Level Palletizer',
+        tag: 'FS-PAL-04',
+        oem: 'Flexi-Scale Automatic Layer Palletizer',
+        pos: new THREE.Vector3(5.6, 4.7, 0),
+        camPos: new THREE.Vector3(4.5, 6.4, 9.5),
+        camTarget: new THREE.Vector3(5.6, 2.8, 0),
+        desc: 'High-level row-forming marshalling deck with infeed 90° bag turner, assembling 5-bag interlocking layers onto split stripper apron plates over a heavy-duty vertical pallet hoist.',
+        metrics: [
+          { label: 'Dimensions', val: '6.14×4.85×4.55 m' },
+          { label: 'Layer Pattern', val: '5 Bags / Layer' },
+          { label: 'Layers / Pallet', val: '8–12 selectable' },
+          { label: 'Stack Height', val: 'Max 2,400 mm' },
+          { label: 'Installed Power', val: '58 kW / 53 Nm³/h' }
+        ]
+      },
+      {
+        id: 'magazine',
+        num: '05',
+        name: 'Empty Pallet Magazine',
+        tag: 'MAG-2.12',
+        oem: 'Flexi-Scale Automatic Pallet Dispenser',
+        pos: new THREE.Vector3(6.1, 1.8, -2.5),
+        camPos: new THREE.Vector3(9.4, 3.2, -6.5),
+        camTarget: new THREE.Vector3(6.1, 1.3, -1.8),
+        desc: 'Side-mounted empty pallet stack magazine and chain infeed conveyor supplying 1,100 × 1,300 mm industrial pallets at 700 mm pass height.',
+        metrics: [
+          { label: 'Pallet Size', val: '1100 × 1300 mm' },
+          { label: 'Pass Height', val: '700 mm' },
+          { label: 'Max Payload', val: '1,550 kg' },
+          { label: 'Buffer Stack', val: '12 Pallets' }
+        ]
+      },
+      {
+        id: 'hooder',
+        num: '06',
+        name: 'Automatic Stretch-Hooder',
+        tag: 'FS-SH-06',
+        oem: 'Flexi-Scale Stretch-Hood Packaging System',
+        pos: new THREE.Vector3(11.3, 5.95, 0),
+        camPos: new THREE.Vector3(14.8, 5.4, 8.6),
+        camTarget: new THREE.Vector3(11.3, 2.7, 0),
+        desc: 'Four-post portal tower with dual Ø900 mm tubular stretch film unwinds. Overhead 4-corner grippers gather, seal, cut, and stretch waterproof film hoods over full pallets.',
+        metrics: [
+          { label: 'Footprint', val: '4.72 × 3.02 m' },
+          { label: 'Portal Height', val: '5,925 mm' },
+          { label: 'Film Width', val: '1,050–1,200 mm' },
+          { label: 'Air Usage', val: '109 Nm³/h' }
+        ]
+      },
+      {
+        id: 'asrs',
+        num: '07',
+        name: 'ASRS Outfeed Conveyor',
+        tag: 'OUTFEED-2.14',
+        oem: 'Flexi-Scale Driven Roller & Chain Exit',
+        pos: new THREE.Vector3(15.2, 1.1, 0),
+        camPos: new THREE.Vector3(18.2, 3.4, 6.2),
+        camTarget: new THREE.Vector3(13.8, 1.2, 0),
+        desc: 'Heavy-duty accumulation roller conveyor transferring weatherproof stretch-hooded 1,000 kg polymer pallets at 0.3 m/s toward the automated ASRS warehouse.',
+        metrics: [
+          { label: 'Convey Speed', val: '0.30 m/s' },
+          { label: 'Pass Height', val: '700 mm' },
+          { label: 'Unit Load', val: '40 Bags (1,000 kg)' },
+          { label: 'Safety', val: 'Muting Light Curtain' }
+        ]
+      }
+    ];
+
+    /**
+     * ============================================================================
+     * 2. SCENE, RENDERER, CAMERA & LIGHTING INITIALIZATION
+     * ============================================================================
+     */
+    const container = document.getElementById('canvas-container');
+    const scene = new THREE.Scene();
+    scene.background = new THREE.Color(0x0d1522);
+    scene.fog = new THREE.FogExp2(0x0d1522, 0.011);
+
+    // Phones & tablets (touch screens or small screens) get a lighter render setup
+    const IS_MOBILE = window.matchMedia('(pointer: coarse)').matches ||
+      Math.min(window.screen.width, window.screen.height) < 768;
+    const isSmallScreen = () => window.innerWidth < 640;
+
+    // Wider field of view on tall/portrait screens so the whole line stays in view
+    function fovForAspect(aspect) {
+      if (aspect < 0.8) return 62;
+      if (aspect < 1.2) return 52;
+      return 42;
+    }
+
+    const camera = new THREE.PerspectiveCamera(
+      fovForAspect(window.innerWidth / window.innerHeight), window.innerWidth / window.innerHeight, 0.1, 180
+    );
+    camera.position.set(1.5, 9.2, 23.5);
+
+    const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
+    renderer.setSize(window.innerWidth, window.innerHeight);
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio, IS_MOBILE ? 1.5 : 2));
+    renderer.shadowMap.enabled = true;
+    renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+    renderer.toneMapping = THREE.ACESFilmicToneMapping;
+    renderer.toneMappingExposure = 1.12;
+    container.appendChild(renderer.domElement);
+
+    // PMREM Procedural Industrial Studio Environment
+    const pmremGenerator = new THREE.PMREMGenerator(renderer);
+    const roomEnv = new RoomEnvironment();
+    const envRT = pmremGenerator.fromScene(roomEnv, 0.04);
+    scene.environment = envRT.texture;
+    scene.environmentIntensity = 0.65;
+
+    // OrbitControls with smooth damping
+    const controls = new OrbitControls(camera, renderer.domElement);
+    controls.enableDamping = true;
+    controls.dampingFactor = 0.06;
+    controls.maxPolarAngle = Math.PI * 0.492;
+    controls.minDistance = 2.5;
+    controls.maxDistance = 55;
+    controls.target.set(1.2, 2.3, 0);
+
+    // Lighting Rig
+    const hemiLight = new THREE.HemisphereLight(0xdbeafe, 0x1e293b, 0.85);
+    scene.add(hemiLight);
+
+    const dirLight = new THREE.DirectionalLight(0xffffff, 2.1);
+    dirLight.position.set(12, 24, 16);
+    dirLight.castShadow = true;
+    dirLight.shadow.mapSize.width = IS_MOBILE ? 1024 : 2048;
+    dirLight.shadow.mapSize.height = IS_MOBILE ? 1024 : 2048;
+    dirLight.shadow.camera.near = 2;
+    dirLight.shadow.camera.far = 65;
+    const d = 22;
+    dirLight.shadow.camera.left = -d;
+    dirLight.shadow.camera.right = d;
+    dirLight.shadow.camera.top = d;
+    dirLight.shadow.camera.bottom = -d;
+    dirLight.shadow.bias = -0.0005;
+    scene.add(dirLight);
+
+    const rimLight = new THREE.DirectionalLight(0x38bdf8, 0.65);
+    rimLight.position.set(-16, 12, -14);
+    scene.add(rimLight);
+
+    /**
+     * ============================================================================
+     * 3. PROCEDURAL PBR TEXTURES & INDUSTRIAL MATERIALS
+     * ============================================================================
+     */
+    function createWarehouseFloorTexture() {
+      const c = document.createElement('canvas');
+      c.width = 1024;
+      c.height = 1024;
+      const ctx = c.getContext('2d');
+
+      // Base epoxy concrete
+      ctx.fillStyle = '#1b2432';
+      ctx.fillRect(0, 0, 1024, 1024);
+
+      // Subtle concrete grain
+      for (let i = 0; i < 14000; i++) {
+        const x = Math.random() * 1024;
+        const y = Math.random() * 1024;
+        ctx.fillStyle = Math.random() > 0.5 ? 'rgba(255,255,255,0.025)' : 'rgba(0,0,0,0.04)';
+        ctx.fillRect(x, y, 2, 2);
+      }
+
+      // Expansion joint grid lines
+      ctx.strokeStyle = 'rgba(148, 163, 184, 0.14)';
+      ctx.lineWidth = 2;
+      for (let g = 0; g <= 1024; g += 128) {
+        ctx.beginPath(); ctx.moveTo(g, 0); ctx.lineTo(g, 1024); ctx.stroke();
+        ctx.beginPath(); ctx.moveTo(0, g); ctx.lineTo(1024, g); ctx.stroke();
+      }
+
+      const tex = new THREE.CanvasTexture(c);
+      tex.wrapS = THREE.RepeatWrapping;
+      tex.wrapT = THREE.RepeatWrapping;
+      tex.repeat.set(16, 16);
+      tex.anisotropy = 8;
+      return tex;
+    }
+
+    /**
+     * Flexi-Scale brand logo (embedded PNG so the page works offline from a local file).
+     * Used in the header badge, on the bag print and on machine name plates.
+     */
+    const FS_LOGO_SRC = 'data:image/png;base64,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';
+    const FS_RED = '#d71e26';
+    const fsLogoImg = new Image();
+    fsLogoImg.src = FS_LOGO_SRC;
+    document.getElementById('brand-logo').src = FS_LOGO_SRC;
+    function whenLogoReady(fn) {
+      if (fsLogoImg.complete && fsLogoImg.naturalWidth) fn();
+      else fsLogoImg.addEventListener('load', fn, { once: true });
+    }
+    // Draw the logo inside a box, keeping its aspect ratio
+    function drawLogoFit(ctx, x, y, w, h) {
+      const s = Math.min(w / fsLogoImg.naturalWidth, h / fsLogoImg.naturalHeight);
+      const dw = fsLogoImg.naturalWidth * s;
+      const dh = fsLogoImg.naturalHeight * s;
+      ctx.drawImage(fsLogoImg, x + (w - dw) / 2, y + (h - dh) / 2, dw, dh);
+    }
+
+    // Bag print canvas is kept so the weight badge can be redrawn when the weight preset changes
+    const bagLabelCanvas = document.createElement('canvas');
+    bagLabelCanvas.width = 512;
+    bagLabelCanvas.height = 256;
+    let bagLabelTex = null;
+
+    function createBagLabelTexture() {
+      bagLabelTex = new THREE.CanvasTexture(bagLabelCanvas);
+      bagLabelTex.anisotropy = 4;
+      drawBagLabel();
+      whenLogoReady(drawBagLabel);
+      return bagLabelTex;
+    }
+
+    // Redraw the bag print for the current STATE.bagWeightKg (shared by every bag mesh)
+    function drawBagLabel() {
+      const ctx = bagLabelCanvas.getContext('2d');
+
+      // White/translucent PE film base
+      ctx.fillStyle = '#f1f5f9';
+      ctx.fillRect(0, 0, 512, 256);
+
+      // Flexi-Scale red corporate band
+      ctx.fillStyle = FS_RED;
+      ctx.fillRect(0, 18, 512, 26);
+      ctx.fillStyle = '#0f172a';
+      ctx.fillRect(0, 44, 512, 6);
+
+      // Typography on bag face (logo sits on the left, drawn once the image has loaded)
+      ctx.fillStyle = '#0f172a';
+      ctx.font = 'bold 24px Inter, sans-serif';
+      ctx.fillText('POLYMER PE / PP RESIN', 190, 98);
+
+      ctx.fillStyle = '#334155';
+      ctx.font = '600 16px JetBrains Mono, monospace';
+      ctx.fillText('FLEXI-SCALE • FFS HEAVY DUTY', 190, 128);
+
+      // Weight badge (follows the 20 / 25 / 50 kg preset)
+      ctx.fillStyle = FS_RED;
+      ctx.fillRect(190, 144, 128, 62);
+      ctx.fillStyle = '#ffffff';
+      ctx.font = 'bold 34px JetBrains Mono, monospace';
+      ctx.textAlign = 'center';
+      ctx.fillText(`${STATE.bagWeightKg} KG`, 254, 187);
+      ctx.textAlign = 'left';
+
+      // Bottom heat-seal crimp pattern
+      ctx.fillStyle = '#cbd5e1';
+      ctx.fillRect(0, 224, 512, 32);
+      ctx.fillStyle = '#94a3b8';
+      for (let x = 0; x < 512; x += 8) {
+        ctx.fillRect(x, 226, 3, 28);
+      }
+
+      if (fsLogoImg.complete && fsLogoImg.naturalWidth) {
+        drawLogoFit(ctx, 16, 58, 160, 156);
+      }
+      if (bagLabelTex) bagLabelTex.needsUpdate = true;
+    }
+
+    // White machine name plate carrying the Flexi-Scale logo
+    function createLogoPlateTexture() {
+      const c = document.createElement('canvas');
+      c.width = 512;
+      c.height = 426;
+      const ctx = c.getContext('2d');
+      ctx.fillStyle = '#ffffff';
+      ctx.fillRect(0, 0, 512, 426);
+      ctx.strokeStyle = FS_RED;
+      ctx.lineWidth = 10;
+      ctx.strokeRect(5, 5, 502, 416);
+      const tex = new THREE.CanvasTexture(c);
+      tex.colorSpace = THREE.SRGBColorSpace;
+      tex.anisotropy = 8;
+      whenLogoReady(() => {
+        drawLogoFit(ctx, 36, 30, 440, 366);
+        tex.needsUpdate = true;
+      });
+      return tex;
+    }
+
+    // Build a logo name plate (steel backing + printed face) facing +Z, centred on (x, y, z)
+    let logoPlateMat = null;
+    function makeLogoPlate(width, x, y, z) {
+      if (!logoPlateMat) {
+        logoPlateMat = new THREE.MeshStandardMaterial({
+          map: createLogoPlateTexture(),
+          roughness: 0.55,
+          metalness: 0.0,
+          transparent: true // lets X-Ray mode fade the plate with the enclosures
+        });
+        xrayMaterials.push(logoPlateMat); // plates are built after xrayMaterials is declared
+      }
+      const height = width * (426 / 512);
+      const plate = new THREE.Group();
+      plate.position.set(x, y, z);
+      const backing = new THREE.Mesh(
+        new THREE.BoxGeometry(width + 0.04, height + 0.04, 0.02),
+        MAT.galvSteel
+      );
+      const face = new THREE.Mesh(new THREE.PlaneGeometry(width, height), logoPlateMat);
+      face.position.z = 0.011;
+      plate.add(backing, face);
+      return plate;
+    }
+
+    function createGratingTexture() {
+      const c = document.createElement('canvas');
+      c.width = 128;
+      c.height = 128;
+      const ctx = c.getContext('2d');
+      ctx.fillStyle = '#334155';
+      ctx.fillRect(0, 0, 128, 128);
+      ctx.fillStyle = '#0f172a';
+      for (let y = 0; y < 128; y += 16) {
+        for (let x = 0; x < 128; x += 8) {
+          ctx.fillRect(x + 2, y + 2, 4, 12);
+        }
+      }
+      const tex = new THREE.CanvasTexture(c);
+      tex.wrapS = THREE.RepeatWrapping;
+      tex.wrapT = THREE.RepeatWrapping;
+      tex.repeat.set(10, 10);
+      return tex;
+    }
+
+    const floorTex = createWarehouseFloorTexture();
+    const bagTex = createBagLabelTexture();
+    const gratingTex = createGratingTexture();
+
+    // Shared PBR Material Library
+    const MAT = {
+      floor: new THREE.MeshStandardMaterial({
+        map: floorTex,
+        roughness: 0.72,
+        metalness: 0.12
+      }),
+      galvSteel: new THREE.MeshStandardMaterial({
+        color: 0x94a3b8,
+        roughness: 0.36,
+        metalness: 0.82
+      }),
+      darkSteel: new THREE.MeshStandardMaterial({
+        color: 0x1e293b,
+        roughness: 0.45,
+        metalness: 0.75
+      }),
+      stainless: new THREE.MeshPhysicalMaterial({
+        color: 0xe2e8f0,
+        roughness: 0.22,
+        metalness: 0.92,
+        clearcoat: 0.2
+      }),
+      oemBlue: new THREE.MeshPhysicalMaterial({
+        color: 0x1d4ed8,
+        roughness: 0.35,
+        metalness: 0.3,
+        clearcoat: 0.35
+      }),
+      oemGrey: new THREE.MeshPhysicalMaterial({
+        color: 0x475569,
+        roughness: 0.4,
+        metalness: 0.35
+      }),
+      enclosurePanel: new THREE.MeshPhysicalMaterial({
+        color: 0xcbd5e1,
+        roughness: 0.32,
+        metalness: 0.25,
+        transparent: true,
+        opacity: 1.0
+      }),
+      hopperMetal: new THREE.MeshPhysicalMaterial({
+        color: 0xdbeafe,
+        roughness: 0.24,
+        metalness: 0.88,
+        transparent: true,
+        opacity: 1.0
+      }),
+      safetyYellow: new THREE.MeshStandardMaterial({
+        color: 0xfacc15,
+        roughness: 0.38,
+        metalness: 0.2
+      }),
+      grating: new THREE.MeshStandardMaterial({
+        map: gratingTex,
+        roughness: 0.5,
+        metalness: 0.7
+      }),
+      conveyorBelt: new THREE.MeshStandardMaterial({
+        color: 0x0f766e, // Industrial green/teal PVC belt
+        roughness: 0.65,
+        metalness: 0.1
+      }),
+      rollerSteel: new THREE.MeshStandardMaterial({
+        color: 0xcbd5e1,
+        roughness: 0.25,
+        metalness: 0.9
+      }),
+      filmRoll: new THREE.MeshPhysicalMaterial({
+        color: 0xe2e8f0,
+        roughness: 0.25,
+        metalness: 0.05,
+        transmission: 0.28,
+        thickness: 0.4
+      }),
+      filmWeb: new THREE.MeshPhysicalMaterial({
+        color: 0xf8fafc,
+        roughness: 0.2,
+        transparent: true,
+        opacity: 0.55,
+        side: THREE.DoubleSide
+      }),
+      bagPE: new THREE.MeshPhysicalMaterial({
+        map: bagTex,
+        color: 0xffffff,
+        roughness: 0.42,
+        metalness: 0.02,
+        clearcoat: 0.18,
+        clearcoatRoughness: 0.35
+      }),
+      woodPallet: new THREE.MeshStandardMaterial({
+        color: 0xb4844a,
+        roughness: 0.82,
+        metalness: 0.04
+      }),
+      stretchHood: new THREE.MeshPhysicalMaterial({
+        color: 0xbae6fd,
+        roughness: 0.14,
+        metalness: 0.02,
+        transparent: true,
+        opacity: 0.34,
+        clearcoat: 0.9,
+        clearcoatRoughness: 0.1,
+        side: THREE.DoubleSide,
+        depthWrite: false
+      }),
+      heatGlow: new THREE.MeshStandardMaterial({
+        color: 0xff5500,
+        emissive: 0xff3300,
+        emissiveIntensity: 2.2,
+        roughness: 0.3
+      }),
+      heatmapZone: new THREE.MeshBasicMaterial({
+        color: 0x22c55e,
+        transparent: true,
+        opacity: 0.0,
+        depthWrite: false
+      })
+    };
+
+    // Collections for dynamic view-mode toggling
+    const xrayMaterials = [MAT.enclosurePanel, MAT.hopperMetal];
+    const safetyGuardGroup = new THREE.Group();
+    scene.add(safetyGuardGroup);
+
+    const heatmapMeshes = [];
+
+    /**
+     * ============================================================================
+     * 4. WAREHOUSE FLOOR & SAFETY WALKWAYS
+     * ============================================================================
+     */
+    const floorMesh = new THREE.Mesh(new THREE.PlaneGeometry(90, 60), MAT.floor);
+    floorMesh.rotation.x = -Math.PI / 2;
+    floorMesh.receiveShadow = true;
+    scene.add(floorMesh);
+
+    // Yellow safety perimeter walkway lines around the packaging line
+    const walkwayMat = new THREE.MeshBasicMaterial({ color: 0xeab308 });
+    function addFloorLine(x1, z1, x2, z2, width = 0.12) {
+      const dx = x2 - x1;
+      const dz = z2 - z1;
+      const len = Math.hypot(dx, dz);
+      const line = new THREE.Mesh(new THREE.PlaneGeometry(len, width), walkwayMat);
+      line.rotation.x = -Math.PI / 2;
+      line.rotation.z = -Math.atan2(dz, dx);
+      line.position.set((x1 + x2) / 2, 0.005, (z1 + z2) / 2);
+      scene.add(line);
+    }
+    addFloorLine(-15.5, 3.6, 17.5, 3.6);
+    addFloorLine(-15.5, -4.2, 17.5, -4.2);
+    addFloorLine(-15.5, -4.2, -15.5, 3.6);
+    addFloorLine(17.5, -4.2, 17.5, 3.6);
+
+    /**
+     * ============================================================================
+     * 5. HELPER GEOMETRY BUILDERS
+     * ============================================================================
+     */
+    function makeBox(w, h, d, mat, x = 0, y = 0, z = 0, castShadow = true) {
+      const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), mat);
+      m.position.set(x, y, z);
+      m.castShadow = castShadow;
+      m.receiveShadow = true;
+      return m;
+    }
+
+    function makeCyl(rTop, rBot, h, mat, x = 0, y = 0, z = 0, segs = 24) {
+      const m = new THREE.Mesh(new THREE.CylinderGeometry(rTop, rBot, h, segs), mat);
+      m.position.set(x, y, z);
+      m.castShadow = true;
+      m.receiveShadow = true;
+      return m;
+    }
+
+    function addHandrailSegment(parent, x1, z1, x2, z2, yBase, height = 1.05) {
+      const dx = x2 - x1;
+      const dz = z2 - z1;
+      const len = Math.hypot(dx, dz);
+      const angle = Math.atan2(dz, dx);
+      const grp = new THREE.Group();
+      grp.position.set((x1 + x2) / 2, yBase, (z1 + z2) / 2);
+      grp.rotation.y = -angle;
+
+      // Top rail, mid rail, toe board
+      grp.add(makeBox(len, 0.04, 0.04, MAT.safetyYellow, 0, height, 0));
+      grp.add(makeBox(len, 0.03, 0.03, MAT.safetyYellow, 0, height * 0.52, 0));
+      grp.add(makeBox(len, 0.12, 0.02, MAT.safetyYellow, 0, 0.06, 0));
+
+      // Vertical posts every ~1.2m
+      const posts = Math.max(2, Math.ceil(len / 1.2) + 1);
+      for (let i = 0; i < posts; i++) {
+        const px = -len / 2 + (len * i) / (posts - 1);
+        grp.add(makeBox(0.04, height, 0.04, MAT.safetyYellow, px, height / 2, 0));
+      }
+      parent.add(grp);
+    }
+
+    /**
+     * ============================================================================
+     * 6. STATION 1: FLEXI-SCALE FFS BAGGING TOWER (X = -10.5m)
+     * ============================================================================
+     */
+    const ffsGroup = new THREE.Group();
+    ffsGroup.position.set(-10.5, 0, 0);
+    scene.add(ffsGroup);
+
+    // 4 Main Vertical H-Beam Columns (Footprint 3.4m x 2.6m, Height 7.6m)
+    const colOffsets = [
+      [-1.7, -1.3], [1.7, -1.3], [-1.7, 1.3], [1.7, 1.3]
+    ];
+    colOffsets.forEach(([cx, cz]) => {
+      ffsGroup.add(makeBox(0.18, 7.6, 0.18, MAT.galvSteel, cx, 3.8, cz));
+      ffsGroup.add(makeBox(0.32, 0.04, 0.32, MAT.darkSteel, cx, 0.02, cz));
+    });
+
+    // Mezzanine Platforms at Y = 3.45m (Weigher deck) and Y = 5.65m (Hopper deck)
+    [3.45, 5.65].forEach((py) => {
+      ffsGroup.add(makeBox(3.7, 0.16, 2.9, MAT.galvSteel, 0, py, 0));
+      ffsGroup.add(makeBox(3.55, 0.03, 2.75, MAT.grating, 0, py + 0.09, 0));
+    });
+
+    // Mezzanine Safety Handrails (caged vertical access ladder removed per layout revision)
+    [3.54, 5.74].forEach((ry) => {
+      addHandrailSegment(safetyGuardGroup, -12.35, -1.45, -8.65, -1.45, ry);
+      addHandrailSegment(safetyGuardGroup, -12.35, 1.45, -8.65, 1.45, ry);
+      addHandrailSegment(safetyGuardGroup, -8.65, -1.45, -8.65, 1.45, ry);
+    });
+
+    // Upper 2 m³ Surge Hopper (Y = 5.4m to 7.8m) + ANSI Top Inlet Flange
+    const hopperCyl = makeCyl(0.95, 0.95, 1.25, MAT.hopperMetal, 0, 6.95, 0, 32);
+    const hopperCone = makeCyl(0.95, 0.24, 1.35, MAT.hopperMetal, 0, 5.65, 0, 32);
+    const ansiFlange = makeCyl(0.32, 0.32, 0.08, MAT.stainless, 0, 7.65, 0, 24);
+    const inletPipe = makeCyl(0.18, 0.18, 0.9, MAT.stainless, 0, 8.1, 0, 24);
+    ffsGroup.add(hopperCyl, hopperCone, ansiFlange, inletPipe);
+
+    // Pneumatic Net-Weigher Scale Unit (Y = 3.6m to 4.9m)
+    const weigherBox = makeBox(1.15, 1.25, 1.15, MAT.enclosurePanel, 0, 4.3, 0);
+    const weigherLoadCell = makeBox(0.75, 0.7, 0.75, MAT.stainless, 0, 4.3, 0); // Visible in X-ray
+    ffsGroup.add(weigherBox, weigherLoadCell);
+
+    // Lower FFS Bag Forming, Filling & Heat-Sealing Cabinet (Y = 0.15m to 3.35m)
+    const ffsCabinet = makeBox(2.9, 3.1, 2.1, MAT.enclosurePanel, 0.1, 1.7, 0);
+    ffsGroup.add(ffsCabinet);
+
+    // Flexi-Scale name plate on the FFS cabinet front face (left of the HMI panel)
+    ffsGroup.add(makeLogoPlate(1.0, -0.55, 2.55, 1.06));
+
+    // Internal FFS Filling Spout & Animated Heat-Sealing Jaws (visible through window & X-Ray)
+    const fillChute = makeCyl(0.2, 0.18, 1.4, MAT.stainless, 0.25, 2.55, 0, 20);
+    const jawLeft = makeBox(0.08, 0.14, 0.72, MAT.heatGlow, 0.05, 1.55, 0);
+    const jawRight = makeBox(0.08, 0.14, 0.72, MAT.heatGlow, 0.45, 1.55, 0);
+    ffsGroup.add(fillChute, jawLeft, jawRight);
+
+    // HMI Control Panel on front face of FFS cabinet
+    const hmiBox = makeBox(0.35, 0.45, 0.08, MAT.oemBlue, 1.0, 1.65, 1.08);
+    const hmiScreen = new THREE.Mesh(
+      new THREE.PlaneGeometry(0.26, 0.2),
+      new THREE.MeshBasicMaterial({ color: 0x38bdf8 })
+    );
+    hmiScreen.position.set(1.0, 1.72, 1.125);
+    ffsGroup.add(hmiBox, hmiScreen);
+
+    // Side Dual-Arm Cantilever Film Unwind Stand (X = -2.8m local => -13.3m world)
+    const unwindStand = new THREE.Group();
+    unwindStand.position.set(-2.65, 0, 0);
+    unwindStand.add(makeBox(0.14, 1.35, 0.14, MAT.galvSteel, 0, 0.675, -0.78));
+    unwindStand.add(makeBox(0.14, 1.35, 0.14, MAT.galvSteel, 0, 0.675, 0.78));
+    unwindStand.add(makeBox(1.2, 0.12, 0.12, MAT.galvSteel, 0.5, 1.05, -0.78));
+    unwindStand.add(makeBox(1.2, 0.12, 0.12, MAT.galvSteel, 0.5, 1.05, 0.78));
+
+    // Rotating Ø0.90m Tubular PE/PP Film Roll
+    const filmRollGroup = new THREE.Group();
+    filmRollGroup.position.set(-0.15, 0.95, 0);
+    const filmCore = makeCyl(0.08, 0.08, 1.55, MAT.darkSteel, 0, 0, 0, 16).rotateX(Math.PI / 2);
+    const filmRollCyl = makeCyl(0.45, 0.45, 1.25, MAT.filmRoll, 0, 0, 0, 32).rotateX(Math.PI / 2);
+    // End flange markers so rotation is visually crisp
+    const flangeMarker = makeBox(0.84, 0.05, 1.27, MAT.oemBlue, 0, 0, 0);
+    filmRollGroup.add(filmCore, filmRollCyl, flangeMarker);
+    unwindStand.add(filmRollGroup);
+
+    // Translucent Film Web feeding into FFS machine at Y = 0.90m
+    const filmWeb = new THREE.Mesh(new THREE.PlaneGeometry(1.4, 1.15), MAT.filmWeb);
+    filmWeb.rotation.x = -Math.PI / 2;
+    filmWeb.position.set(0.65, 0.95, 0);
+    unwindStand.add(filmWeb);
+    ffsGroup.add(unwindStand);
+
+    // Floor-mounted Pellet/Dust Return Blower & Vertical Return Pipe (X = +2.3m local)
+    const blowerSkid = new THREE.Group();
+    blowerSkid.position.set(2.3, 0, -1.45);
+    blowerSkid.add(makeBox(0.95, 0.12, 0.65, MAT.darkSteel, 0, 0.06, 0));
+    blowerSkid.add(makeCyl(0.24, 0.24, 0.45, MAT.oemBlue, -0.15, 0.35, 0, 20).rotateZ(Math.PI / 2));
+    blowerSkid.add(makeCyl(0.28, 0.12, 0.45, MAT.stainless, 0.22, 0.55, 0, 16));
+    // Curved return pipe rising to top of surge hopper (Y = 7.6m)
+    const returnCurve = new THREE.CatmullRomCurve3([
+      new THREE.Vector3(0.22, 0.75, 0),
+      new THREE.Vector3(0.45, 2.2, 0),
+      new THREE.Vector3(0.45, 7.3, 0),
+      new THREE.Vector3(-0.3, 7.75, 0.6),
+      new THREE.Vector3(-2.1, 7.75, 1.45)
+    ]);
+    const returnPipe = new THREE.Mesh(
+      new THREE.TubeGeometry(returnCurve, 36, 0.065, 12, false),
+      MAT.stainless
+    );
+    blowerSkid.add(returnPipe);
+    ffsGroup.add(blowerSkid);
+
+    /**
+     * ============================================================================
+     * 7. STATION 2: BAG CONDITIONING, QC & 30° INCLINED CONVEYOR (-8.4m to +2.5m)
+     * ============================================================================
+     */
+    const convGroup = new THREE.Group();
+    scene.add(convGroup);
+
+    // Helper to build a modular conveyor section with side rails, legs, and rollers/belt
+    function buildConveyorSection(x1, y1, x2, y2, width, isBelt = true) {
+      const dx = x2 - x1;
+      const dy = y2 - y1;
+      const len = Math.hypot(dx, dy);
+      const angle = Math.atan2(dy, dx);
+
+      const sec = new THREE.Group();
+      sec.position.set((x1 + x2) / 2, (y1 + y2) / 2, 0);
+      sec.rotation.z = angle;
+
+      // Side C-channel frames
+      sec.add(makeBox(len, 0.14, 0.05, MAT.oemBlue, 0, -0.05, width / 2 + 0.025));
+      sec.add(makeBox(len, 0.14, 0.05, MAT.oemBlue, 0, -0.05, -width / 2 - 0.025));
+
+      if (isBelt) {
+        sec.add(makeBox(len, 0.04, width, MAT.conveyorBelt, 0, 0, 0));
+      } else {
+        const count = Math.floor(len / 0.16);
+        for (let i = 0; i <= count; i++) {
+          const rx = -len / 2 + (len * i) / Math.max(1, count);
+          sec.add(makeCyl(0.028, 0.028, width, MAT.rollerSteel, rx, 0, 0, 12).rotateX(Math.PI / 2));
+        }
+      }
+      convGroup.add(sec);
+
+      // Vertical support legs down to floor
+      const legSteps = Math.max(2, Math.ceil(len / 1.8) + 1);
+      for (let i = 0; i < legSteps; i++) {
+        const t = i / (legSteps - 1);
+        const lx = x1 + dx * t;
+        const ly = y1 + dy * t - 0.08;
+        if (ly > 0.1) {
+          convGroup.add(makeBox(0.07, ly, 0.07, MAT.galvSteel, lx, ly / 2, width / 2));
+          convGroup.add(makeBox(0.07, ly, 0.07, MAT.galvSteel, lx, ly / 2, -width / 2));
+        }
+      }
+
+      // Heatmap overlay strip
+      const hm = new THREE.Mesh(new THREE.BoxGeometry(len, 0.06, width + 0.04), MAT.heatmapZone.clone());
+      hm.position.set((x1 + x2) / 2, (y1 + y2) / 2 + 0.03, 0);
+      hm.rotation.z = angle;
+      scene.add(hm);
+      heatmapMeshes.push({ mesh: hm, nominalSpeed: 0.8 });
+    }
+
+    // 2A. Discharge & Bag Flattener Conveyor (X = -8.4m to -5.4m, Y = 0.90m)
+    buildConveyorSection(-8.4, 0.90, -5.4, 0.90, 0.72, true);
+
+    // Vibrating Bag Flattener Upper Compression Frame (X = -7.3m to -5.9m)
+    const flattener = new THREE.Group();
+    flattener.position.set(-6.6, 1.25, 0);
+    flattener.add(makeBox(1.4, 0.16, 0.84, MAT.oemGrey, 0, 0.14, 0));
+    flattener.add(makeBox(1.3, 0.05, 0.68, MAT.conveyorBelt, 0, -0.14, 0));
+    // Spring columns
+    [[-0.55, -0.36], [0.55, -0.36], [-0.55, 0.36], [0.55, 0.36]].forEach(([sx, sz]) => {
+      flattener.add(makeCyl(0.03, 0.03, 0.45, MAT.stainless, sx, -0.05, sz, 12));
+    });
+    convGroup.add(flattener);
+
+    // 2B. Metal Detector & Checkweigher Bridge (X = -5.4m to -2.0m, Y = 0.90m)
+    // (90° bag turner relocated to the palletizer infeed table — see Station 3)
+    buildConveyorSection(-5.4, 0.90, -2.0, 0.90, 0.82, false);
+
+    // Metal Detector & Checkweigher Arch Portal (X = -3.1m)
+    const mdPortal = new THREE.Group();
+    mdPortal.position.set(-3.1, 0.90, 0);
+    mdPortal.add(makeBox(0.48, 0.68, 0.12, MAT.stainless, 0, 0.34, 0.46));
+    mdPortal.add(makeBox(0.48, 0.68, 0.12, MAT.stainless, 0, 0.34, -0.46));
+    mdPortal.add(makeBox(0.52, 0.18, 1.04, MAT.stainless, 0, 0.68, 0));
+    // Status Stack Light (Green active beacon)
+    mdPortal.add(makeCyl(0.025, 0.025, 0.35, MAT.stainless, 0, 0.92, 0.42, 12));
+    const beaconGreen = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.035, 0.035, 0.08, 16),
+      new THREE.MeshStandardMaterial({ color: 0x22c55e, emissive: 0x22c55e, emissiveIntensity: 1.8 })
+    );
+    beaconGreen.position.set(0, 1.08, 0.42);
+    mdPortal.add(beaconGreen);
+    convGroup.add(mdPortal);
+
+    // 2C. 30° Inclined Cleated Belt Conveyor (X = -2.0m, Y = 0.90m -> X = +2.5m, Y = 3.49m)
+    buildConveyorSection(-2.0, 0.90, 2.5, 3.49, 0.82, true);
+
+    /**
+     * ============================================================================
+     * 8. STATION 3: HIGH-LEVEL LAYER PALLETIZER (X = +2.5m to +7.8m)
+     * ============================================================================
+     */
+    const palGroup = new THREE.Group();
+    scene.add(palGroup);
+
+    // High-Level Gantry Frame (X = 2.5m to 7.7m, Z = -1.65m to +1.65m, Top Y = 4.65m)
+    const palCols = [
+      [2.6, -1.55], [2.6, 1.55],
+      [4.7, -1.55], [4.7, 1.55],
+      [7.5, -1.55], [7.5, 1.55]
+    ];
+    palCols.forEach(([px, pz]) => {
+      palGroup.add(makeBox(0.16, 4.65, 0.16, MAT.galvSteel, px, 2.325, pz));
+    });
+
+    // High-Level Marshalling Deck & Catwalk Platform at Y = 3.49m
+    palGroup.add(makeBox(5.2, 0.15, 3.3, MAT.galvSteel, 5.1, 3.40, 0));
+    palGroup.add(makeBox(2.4, 0.03, 3.1, MAT.grating, 3.8, 3.49, 0));
+
+    // Row-Forming Infeed Roller Table & Pneumatic Pusher Bar (X = 2.5m to 5.1m, Y = 3.49m)
+    buildConveyorSection(2.5, 3.49, 5.15, 3.49, 1.25, false);
+
+    // 90° Bag Turner on palletizer infeed (turn zone X = 3.0m -> 3.8m, centred on X = 3.4m).
+    // Only bags bound for transverse layer slots are turned. Post & guide arm sit outboard of
+    // Z = ±0.45m: a turning bag sweeps a ~0.38m radius (~0.43m for 50 kg bags).
+    const turnerPost = makeCyl(0.05, 0.05, 0.55, MAT.safetyYellow, 3.12, 3.76, 0.72, 16);
+    const turnerArm = makeBox(0.50, 0.08, 0.04, MAT.oemBlue, 3.4, 3.70, 0.58);
+    turnerArm.rotation.y = 0.12;
+    palGroup.add(turnerPost, turnerArm);
+
+    // Animated Row Pusher Carriage on Marshalling Deck
+    const rowPusher = new THREE.Group();
+    rowPusher.position.set(4.6, 3.68, -0.78);
+    rowPusher.add(makeBox(1.25, 0.14, 0.06, MAT.oemBlue, 0, 0, 0));
+    rowPusher.add(makeCyl(0.03, 0.03, 0.65, MAT.stainless, -0.45, 0, -0.32).rotateX(Math.PI / 2));
+    rowPusher.add(makeCyl(0.03, 0.03, 0.65, MAT.stainless, 0.45, 0, -0.32).rotateX(Math.PI / 2));
+    palGroup.add(rowPusher);
+
+    // Split Stripper Apron Plates at Layer Drop Bay (Center X = 6.1m, Y = 3.49m)
+    const stripperLeft = makeBox(0.68, 0.03, 1.35, MAT.stainless, 5.75, 3.49, 0);
+    const stripperRight = makeBox(0.68, 0.03, 1.35, MAT.stainless, 6.45, 3.49, 0);
+    palGroup.add(stripperLeft, stripperRight);
+
+    // Vertical Lift Hoist Carriage inside Palletizer Bay (X = 6.1m, moves Y = 0.70m to 3.30m)
+    const hoistCarriage = new THREE.Group();
+    hoistCarriage.position.set(6.1, 3.15, 0);
+    hoistCarriage.add(makeBox(1.36, 0.10, 1.36, MAT.oemBlue, 0, -0.05, 0));
+    // Roller bed on hoist
+    for (let rx = -0.55; rx <= 0.55; rx += 0.18) {
+      hoistCarriage.add(makeCyl(0.025, 0.025, 1.25, MAT.rollerSteel, rx, 0.02, 0, 10).rotateX(Math.PI / 2));
+    }
+    palGroup.add(hoistCarriage);
+
+    // Top Guardrails & Inclined Access Staircase (Safety Guard Group)
+    addHandrailSegment(safetyGuardGroup, 2.5, -1.65, 7.6, -1.65, 3.49);
+    addHandrailSegment(safetyGuardGroup, 2.5, 1.65, 7.6, 1.65, 3.49);
+    addHandrailSegment(safetyGuardGroup, 7.6, -1.65, 7.6, 1.65, 3.49);
+
+    // Flexi-Scale name plate hung on the palletizer front guardrail
+    palGroup.add(makeLogoPlate(0.9, 6.1, 4.05, 1.69));
+
+    // Inclined Access Stairs on Front Side (Z = +1.85m)
+    const stairGrp = new THREE.Group();
+    stairGrp.position.set(1.2, 0, 1.95);
+    const stairLen = 4.5;
+    const stairAngle = Math.atan2(3.49, 2.8);
+    const stringer1 = makeBox(stairLen, 0.14, 0.05, MAT.galvSteel, 1.4, 1.75, -0.35);
+    stringer1.rotation.z = stairAngle;
+    const stringer2 = makeBox(stairLen, 0.14, 0.05, MAT.galvSteel, 1.4, 1.75, 0.35);
+    stringer2.rotation.z = stairAngle;
+    stairGrp.add(stringer1, stringer2);
+    for (let s = 1; s <= 14; s++) {
+      const f = s / 15;
+      stairGrp.add(makeBox(0.24, 0.03, 0.68, MAT.grating, 2.8 * f, 3.49 * f, 0));
+    }
+    safetyGuardGroup.add(stairGrp);
+
+    // Side Empty Pallet Magazine & Roller Infeed (X = 6.1m, Z = -3.4m to -1.3m, Y = 0.70m)
+    const magGroup = new THREE.Group();
+    magGroup.position.set(6.1, 0, -2.55);
+    // Magazine tower frame
+    [[-0.68, -0.68], [0.68, -0.68], [-0.68, 0.68], [0.68, 0.68]].forEach(([mx, mz]) => {
+      magGroup.add(makeBox(0.1, 2.6, 0.1, MAT.oemBlue, mx, 1.3, mz));
+    });
+    // Stack of 8 waiting wooden pallets inside magazine
+    for (let p = 0; p < 8; p++) {
+      const py = 0.88 + p * 0.16;
+      magGroup.add(makeBox(1.12, 0.12, 1.28, MAT.woodPallet, 0, py, 0));
+    }
+    // Pallet infeed roller conveyor from magazine into hoist bay (Z = -3.2m to -0.7m, Y = 0.70m)
+    magGroup.add(makeBox(0.08, 0.12, 2.5, MAT.oemBlue, -0.62, 0.65, 0.55));
+    magGroup.add(makeBox(0.08, 0.12, 2.5, MAT.oemBlue, 0.62, 0.65, 0.55));
+    for (let rz = -0.6; rz <= 1.7; rz += 0.2) {
+      magGroup.add(makeCyl(0.028, 0.028, 1.2, MAT.rollerSteel, 0, 0.70, rz, 10).rotateZ(Math.PI / 2));
+    }
+    palGroup.add(magGroup);
+
+// Full Pallet Outfeed Conveyor from Palletizer to Stretch-Hooder (X = 6.8m to 9.8m, Y = 0.70m)
+    buildConveyorSection(6.8, 0.70, 9.8, 0.70, 1.25, false);
+
+    /**
+     * ============================================================================
+     * 9. STATION 4: AUTOMATIC STRETCH-HOODER (X = 11.3m)
+     * ============================================================================
+     */
+    const hoodGroup = new THREE.Group();
+    hoodGroup.position.set(11.3, 0, 0);
+    scene.add(hoodGroup);
+
+    // Four-Post Portal Frame (3.05m x 3.02m, Height 4.85m + 1.08m top maintenance platform = 5.93m)
+    const hoodCols = [
+      [-1.42, -1.42], [1.42, -1.42], [-1.42, 1.42], [1.42, 1.42]
+    ];
+    hoodCols.forEach(([hx, hz]) => {
+      hoodGroup.add(makeBox(0.18, 4.85, 0.18, MAT.galvSteel, hx, 2.425, hz));
+    });
+
+    // Top Maintenance Platform Deck & Guardrails at Y = 4.85m
+    hoodGroup.add(makeBox(3.15, 0.16, 3.15, MAT.oemBlue, 0, 4.85, 0));
+    hoodGroup.add(makeBox(2.95, 0.03, 2.95, MAT.grating, 0, 4.94, 0));
+    addHandrailSegment(safetyGuardGroup, 11.3 - 1.55, -1.55, 11.3 + 1.55, -1.55, 4.94);
+    addHandrailSegment(safetyGuardGroup, 11.3 - 1.55, 1.55, 11.3 + 1.55, 1.55, 4.94);
+    addHandrailSegment(safetyGuardGroup, 11.3 - 1.55, -1.55, 11.3 - 1.55, 1.55, 4.94);
+    addHandrailSegment(safetyGuardGroup, 11.3 + 1.55, -1.55, 11.3 + 1.55, 1.55, 4.94);
+
+    // Flexi-Scale name plate on the stretch-hooder top platform front rail
+    hoodGroup.add(makeLogoPlate(0.9, 0, 5.38, 1.6));
+
+    // Side Dual Ø0.90m Tubular Stretch-Hood Film Unwind Stand (Z = -2.15m)
+    const hoodFilmStand = new THREE.Group();
+    hoodFilmStand.position.set(0, 0, -2.05);
+    hoodFilmStand.add(makeBox(0.12, 2.5, 0.12, MAT.galvSteel, -0.75, 1.25, -0.45));
+    hoodFilmStand.add(makeBox(0.12, 2.5, 0.12, MAT.galvSteel, 0.75, 1.25, -0.45));
+    hoodFilmStand.add(makeBox(0.12, 2.5, 0.12, MAT.galvSteel, -0.75, 1.25, 0.45));
+    hoodFilmStand.add(makeBox(0.12, 2.5, 0.12, MAT.galvSteel, 0.75, 1.25, 0.45));
+    // Two stacked Ø0.90m film reels (Y = 0.75m and Y = 2.05m)
+    const hoodReelTop = makeCyl(0.42, 0.42, 1.25, MAT.filmRoll, 0, 2.05, 0, 28).rotateZ(Math.PI / 2);
+    const hoodReelBot = makeCyl(0.42, 0.42, 1.25, MAT.filmRoll, 0, 0.75, 0, 28).rotateZ(Math.PI / 2);
+    // Vertical stretch film web feeding up to portal top (Y = 4.6m)
+    const hoodWebVert = new THREE.Mesh(new THREE.PlaneGeometry(1.2, 2.8), MAT.filmWeb);
+    hoodWebVert.position.set(0, 3.4, 0.45);
+    hoodFilmStand.add(hoodReelTop, hoodReelBot, hoodWebVert);
+    hoodGroup.add(hoodFilmStand);
+
+    // Internal Roller Conveyor Deck inside Stretch-Hooder (Y = 0.70m)
+    buildConveyorSection(9.8, 0.70, 12.8, 0.70, 1.25, false);
+
+    // Animated Overhead 4-Corner Gripper & Spreader Carriage (Y moves 4.2m down to 0.78m)
+    const gripperCarriage = new THREE.Group();
+    gripperCarriage.position.set(0, 4.15, 0);
+    // Outer spreader frame
+    gripperCarriage.add(makeBox(1.55, 0.10, 0.10, MAT.oemBlue, 0, 0, 0.72));
+    gripperCarriage.add(makeBox(1.55, 0.10, 0.10, MAT.oemBlue, 0, 0, -0.72));
+    gripperCarriage.add(makeBox(0.10, 0.10, 1.55, MAT.oemBlue, 0.72, 0, 0));
+    gripperCarriage.add(makeBox(0.10, 0.10, 1.55, MAT.oemBlue, -0.72, 0, 0));
+
+    // 4 Corner Gripper Fingers (Animated radial expansion)
+    const gripperCorners = [];
+    [[-1, -1], [1, -1], [-1, 1], [1, 1]].forEach(([sx, sz]) => {
+      const finger = new THREE.Group();
+      finger.position.set(sx * 0.56, -0.14, sz * 0.62);
+      finger.add(makeBox(0.12, 0.24, 0.12, MAT.safetyYellow, 0, 0, 0));
+      gripperCarriage.add(finger);
+      gripperCorners.push({ mesh: finger, sx, sz });
+    });
+
+    // Active Stretching Hood Sleeve attached to gripper carriage during wrap stroke
+    const activeHoodSleeve = new THREE.Mesh(
+      new THREE.BoxGeometry(1.18, 1.0, 1.34),
+      MAT.stretchHood
+    );
+    activeHoodSleeve.visible = false;
+    gripperCarriage.add(activeHoodSleeve);
+    hoodGroup.add(gripperCarriage);
+
+    // Station 5: ASRS Outfeed Roller Conveyor (X = 12.8m to 16.5m, Y = 0.70m)
+    buildConveyorSection(12.8, 0.70, 16.5, 0.70, 1.25, false);
+
+    // Safety Perimeter Light Curtains around Palletizer & Stretch-Hooder Outfeed
+    [9.6, 13.0].forEach((lx) => {
+      [-1.05, 1.05].forEach((lz) => {
+        const post = makeBox(0.08, 1.9, 0.08, MAT.safetyYellow, lx, 0.95, lz);
+        safetyGuardGroup.add(post);
+      });
+    });
+
+    /**
+     * ============================================================================
+     * 9B. LINE OPERATOR (dark green coverall, reflective tape, Flexi-Scale name on back)
+     * ============================================================================
+     * Operates the FFS bagger HMI, then walks the front aisle (Z = 2.8m) to check the
+     * palletizer and the stretch-hooder, and returns. Built facing +Z; back faces -Z.
+     */
+    const OP_MAT = {
+      coverall: new THREE.MeshStandardMaterial({ color: 0x1f4a2c, roughness: 0.85, metalness: 0.0 }),
+      reflector: new THREE.MeshStandardMaterial({
+        color: 0xd1d5db, emissive: 0x9ca3af, emissiveIntensity: 0.45, roughness: 0.25, metalness: 0.55
+      }),
+      skin: new THREE.MeshStandardMaterial({ color: 0xc68e6a, roughness: 0.7 }),
+      boots: new THREE.MeshStandardMaterial({ color: 0x111827, roughness: 0.6 }),
+      gloves: new THREE.MeshStandardMaterial({ color: 0x374151, roughness: 0.8 }),
+      helmet: new THREE.MeshStandardMaterial({ color: 0xf8fafc, roughness: 0.35, metalness: 0.1 })
+    };
+
+    function opMesh(geo, mat, x = 0, y = 0, z = 0) {
+      const m = new THREE.Mesh(geo, mat);
+      m.position.set(x, y, z);
+      m.castShadow = true;
+      m.receiveShadow = true;
+      return m;
+    }
+
+    // "FLEXI-SCALE" reflective print for the back of the coverall
+    function createOperatorBackTexture() {
+      const c = document.createElement('canvas');
+      c.width = 512;
+      c.height = 160;
+      const ctx = c.getContext('2d');
+      ctx.clearRect(0, 0, 512, 160);
+      ctx.fillStyle = '#e5e7eb';
+      ctx.font = 'bold 78px Inter, Arial, sans-serif';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText('FLEXI-SCALE', 256, 70);
+      ctx.fillStyle = FS_RED;
+      ctx.fillRect(56, 128, 400, 12);
+      const tex = new THREE.CanvasTexture(c);
+      tex.colorSpace = THREE.SRGBColorSpace;
+      tex.anisotropy = 8;
+      return tex;
+    }
+
+    function buildOperator() {
+      const root = new THREE.Group();
+      const body = new THREE.Group(); // bobs while walking
+      root.add(body);
+
+      // Legs: hip pivot -> thigh -> knee pivot -> shin -> boot
+      const legs = [];
+      [-1, 1].forEach((s) => {
+        const hip = new THREE.Group();
+        hip.position.set(s * 0.1, 0.92, 0);
+        hip.add(opMesh(new THREE.CylinderGeometry(0.078, 0.07, 0.46, 12), OP_MAT.coverall, 0, -0.23, 0));
+        const knee = new THREE.Group();
+        knee.position.y = -0.46;
+        knee.add(opMesh(new THREE.CylinderGeometry(0.068, 0.062, 0.4, 12), OP_MAT.coverall, 0, -0.2, 0));
+        // Reflective bands around the shin
+        knee.add(opMesh(new THREE.CylinderGeometry(0.071, 0.07, 0.035, 12), OP_MAT.reflector, 0, -0.16, 0));
+        knee.add(opMesh(new THREE.CylinderGeometry(0.069, 0.068, 0.035, 12), OP_MAT.reflector, 0, -0.26, 0));
+        knee.add(opMesh(new THREE.BoxGeometry(0.12, 0.09, 0.25), OP_MAT.boots, 0, -0.415, 0.04));
+        hip.add(knee);
+        body.add(hip);
+        legs.push({ hip, knee, side: s });
+      });
+
+      // Pelvis & torso
+      body.add(opMesh(new THREE.BoxGeometry(0.36, 0.16, 0.22), OP_MAT.coverall, 0, 0.94, 0));
+      body.add(opMesh(new THREE.BoxGeometry(0.4, 0.56, 0.24), OP_MAT.coverall, 0, 1.22, 0));
+      // Reflective bands around chest/waist + over-shoulder braces
+      body.add(opMesh(new THREE.BoxGeometry(0.412, 0.035, 0.252), OP_MAT.reflector, 0, 1.1, 0));
+      body.add(opMesh(new THREE.BoxGeometry(0.412, 0.035, 0.252), OP_MAT.reflector, 0, 1.18, 0));
+      [-1, 1].forEach((s) => {
+        body.add(opMesh(new THREE.BoxGeometry(0.035, 0.28, 0.252), OP_MAT.reflector, s * 0.12, 1.36, 0));
+      });
+
+      // Flexi-Scale name on the back (faces -Z), between the shoulder braces' ends and the bands
+      const backPrint = new THREE.Mesh(
+        new THREE.PlaneGeometry(0.34, 0.106),
+        new THREE.MeshStandardMaterial({
+          map: createOperatorBackTexture(), transparent: true, roughness: 0.3, metalness: 0.3,
+          emissive: 0xffffff, emissiveIntensity: 0.15, emissiveMap: null
+        })
+      );
+      backPrint.position.set(0, 1.28, -0.127);
+      backPrint.rotation.y = Math.PI;
+      body.add(backPrint);
+
+      // Small Flexi-Scale logo patch on the left chest (faces +Z)
+      const chestPatch = new THREE.Mesh(
+        new THREE.PlaneGeometry(0.09, 0.075),
+        new THREE.MeshStandardMaterial({ map: createLogoPlateTexture(), roughness: 0.6 })
+      );
+      chestPatch.position.set(0.1, 1.4, 0.123);
+      body.add(chestPatch);
+
+      // Arms: shoulder pivot -> upper arm -> elbow pivot -> forearm -> glove
+      const arms = [];
+      [-1, 1].forEach((s) => {
+        const shoulder = new THREE.Group();
+        shoulder.position.set(s * 0.255, 1.45, 0);
+        shoulder.add(opMesh(new THREE.SphereGeometry(0.065, 12, 10), OP_MAT.coverall, 0, 0, 0));
+        shoulder.add(opMesh(new THREE.CylinderGeometry(0.058, 0.052, 0.3, 10), OP_MAT.coverall, 0, -0.15, 0));
+        shoulder.add(opMesh(new THREE.CylinderGeometry(0.061, 0.06, 0.03, 10), OP_MAT.reflector, 0, -0.2, 0));
+        const elbow = new THREE.Group();
+        elbow.position.y = -0.3;
+        elbow.add(opMesh(new THREE.CylinderGeometry(0.05, 0.045, 0.27, 10), OP_MAT.coverall, 0, -0.135, 0));
+        elbow.add(opMesh(new THREE.CylinderGeometry(0.052, 0.05, 0.03, 10), OP_MAT.reflector, 0, -0.17, 0));
+        elbow.add(opMesh(new THREE.SphereGeometry(0.046, 10, 8), OP_MAT.gloves, 0, -0.3, 0));
+        shoulder.add(elbow);
+        body.add(shoulder);
+        arms.push({ shoulder, elbow, side: s });
+      });
+
+      // Neck, head & white safety helmet
+      body.add(opMesh(new THREE.CylinderGeometry(0.05, 0.055, 0.09, 10), OP_MAT.skin, 0, 1.54, 0));
+      const head = new THREE.Group();
+      head.position.set(0, 1.56, 0);
+      head.add(opMesh(new THREE.SphereGeometry(0.105, 16, 12), OP_MAT.skin, 0, 0.09, 0.01));
+      head.add(opMesh(new THREE.SphereGeometry(0.118, 18, 10, 0, Math.PI * 2, 0, Math.PI / 2), OP_MAT.helmet, 0, 0.12, 0));
+      head.add(opMesh(new THREE.CylinderGeometry(0.135, 0.135, 0.012, 18), OP_MAT.helmet, 0, 0.12, 0.015));
+      body.add(head);
+
+      scene.add(root);
+      return { root, body, legs, arms, head };
+    }
+
+    const operatorRig = buildOperator();
+
+    // Patrol route along the front aisle. dwell = seconds at the stop, face = yaw while dwelling
+    // (yaw = atan2(dx, dz); Math.PI faces -Z, i.e. towards the line), task = pose while dwelling.
+    const OP_ROUTE = [
+      { x: -9.5, z: 1.72, dwell: 9, face: Math.PI, task: 'hmi' },      // FFS bagger HMI panel
+      { x: -9.5, z: 2.8 },
+      { x: 6.1, z: 2.8 },
+      { x: 6.1, z: 2.3, dwell: 6, face: Math.PI, task: 'inspect' },    // palletizer hoist & stack
+      { x: 6.1, z: 2.8 },
+      { x: 11.3, z: 2.8 },
+      { x: 11.3, z: 2.3, dwell: 6, face: Math.PI, task: 'inspect' },   // stretch-hooder
+      { x: 11.3, z: 2.8 },
+      { x: -9.5, z: 2.8 }
+    ];
+    const OP_WALK_SPEED = 1.2; // m/s
+
+    const operatorState = {
+      x: OP_ROUTE[0].x,
+      z: OP_ROUTE[0].z,
+      yaw: Math.PI,
+      idx: 0,                       // waypoint currently being walked to / dwelt at
+      dwellLeft: OP_ROUTE[0].dwell,
+      phase: 0,                     // walk cycle phase
+      t: 0
+    };
+
+    function updateOperator(dt) {
+      const st = operatorState;
+      const rig = operatorRig;
+      st.t += dt;
+      const wp = OP_ROUTE[st.idx];
+      let walking = false;
+      let targetYaw = st.yaw;
+
+      if (st.dwellLeft > 0) {
+        st.dwellLeft -= dt;
+        targetYaw = wp.face ?? st.yaw;
+        if (st.dwellLeft <= 0) {
+          st.idx = (st.idx + 1) % OP_ROUTE.length;
+        }
+      } else {
+        const dx = wp.x - st.x;
+        const dz = wp.z - st.z;
+        const dist = Math.hypot(dx, dz);
+        const step = OP_WALK_SPEED * dt;
+        if (dist <= step) {
+          st.x = wp.x;
+          st.z = wp.z;
+          if (wp.dwell) {
+            st.dwellLeft = wp.dwell;
+          } else {
+            st.idx = (st.idx + 1) % OP_ROUTE.length;
+            walking = true; // passing through a corner: keep the stride going
+          }
+        } else {
+          st.x += (dx / dist) * step;
+          st.z += (dz / dist) * step;
+          walking = true;
+          targetYaw = Math.atan2(dx, dz);
+        }
+      }
+
+      // Smooth turn towards target yaw (shortest way round)
+      let dYaw = targetYaw - st.yaw;
+      dYaw = Math.atan2(Math.sin(dYaw), Math.cos(dYaw));
+      st.yaw += dYaw * Math.min(1, dt * 6);
+
+      rig.root.position.set(st.x, 0, st.z);
+      rig.root.rotation.y = st.yaw;
+
+      // Pose
+      // Built facing +Z, so side -1 (x-) is the operator's RIGHT arm and side +1 the LEFT.
+      // shoulder.rotation.z = side * a (a > 0) swings an arm outward, away from the body.
+      const [armRight, armLeft] = rig.arms;
+      if (walking) {
+        st.phase += dt * OP_WALK_SPEED * 5.2;
+        const s = Math.sin(st.phase);
+        rig.legs.forEach(({ hip, knee, side }) => {
+          const ls = s * side;
+          hip.rotation.x = -0.42 * ls;
+          knee.rotation.x = 0.55 * Math.max(0, Math.cos(st.phase + (side > 0 ? 0 : Math.PI)));
+        });
+        rig.arms.forEach(({ shoulder, elbow, side }) => {
+          shoulder.rotation.x = 0.38 * s * side;
+          shoulder.rotation.z = side * 0.06;
+          elbow.rotation.x = -0.3;
+        });
+        rig.body.position.y = Math.abs(Math.cos(st.phase)) * 0.025;
+        rig.head.rotation.set(0, 0, 0);
+      } else {
+        // Standing: legs straight, gentle breathing
+        rig.legs.forEach(({ hip, knee }) => { hip.rotation.x *= 0.8; knee.rotation.x *= 0.8; });
+        rig.body.position.y = Math.sin(st.t * 1.6) * 0.004;
+        const task = st.dwellLeft > 0 ? wp.task : null;
+        if (!task) {
+          // Between tasks: arms relaxed at the sides
+          rig.arms.forEach(({ shoulder, elbow, side }) => {
+            shoulder.rotation.x = 0.05;
+            shoulder.rotation.z = side * 0.06;
+            elbow.rotation.x = -0.25;
+          });
+          rig.head.rotation.set(0, 0, 0);
+        } else if (task === 'hmi') {
+          // Right hand raised to the HMI touch screen (~1.6 m high, ~0.55 m ahead), tapping;
+          // left arm relaxed at the side
+          armRight.shoulder.rotation.x = -1.45 + Math.sin(st.t * 5) * 0.05;
+          armRight.shoulder.rotation.z = 0.1; // slightly inward towards the screen
+          armRight.elbow.rotation.x = -0.8 + Math.sin(st.t * 5 + 1) * 0.08;
+          armLeft.shoulder.rotation.x = 0.05;
+          armLeft.shoulder.rotation.z = 0.06;
+          armLeft.elbow.rotation.x = -0.25;
+          rig.head.rotation.set(0.05, 0, 0); // eyes on the screen
+        } else {
+          // Inspecting: looking up at the machine, scanning side to side, pointing now and then
+          const point = Math.sin(st.t * 0.9) > 0.4;
+          armRight.shoulder.rotation.x = point ? -1.5 : 0.05;
+          armRight.shoulder.rotation.z = point ? -0.15 : -0.06;
+          armRight.elbow.rotation.x = point ? -0.1 : -0.25;
+          armLeft.shoulder.rotation.x = 0.05;
+          armLeft.shoulder.rotation.z = 0.06;
+          armLeft.elbow.rotation.x = -0.25;
+          rig.head.rotation.set(-0.35, Math.sin(st.t * 0.8) * 0.5, 0);
+        }
+      }
+    }
+
+    /**
+     * ============================================================================
+     * 10. DYNAMIC MATERIAL FLOW ENGINE (25 KG BAGS & PALLET LOADS)
+     * ============================================================================
+     */
+    const bagGeometry = new THREE.BoxGeometry(0.64, 0.17, 0.42);
+    const activeBags = [];
+    const bagPool = [];
+
+    function acquireBag() {
+      let mesh = bagPool.pop();
+      if (!mesh) {
+        mesh = new THREE.Mesh(bagGeometry, MAT.bagPE);
+        mesh.castShadow = true;
+        mesh.receiveShadow = true;
+      }
+      mesh.visible = true;
+      // 'ZYX' applies the turner yaw (Y) first, then the incline pitch (Z) in world space,
+      // so a turned bag still pitches along the belt instead of rolling sideways.
+      mesh.rotation.order = 'ZYX';
+      mesh.rotation.set(0, 0, 0);
+      mesh.scale.set(1, 1, 1);
+      scene.add(mesh);
+      return mesh;
+    }
+
+    function releaseBag(mesh) {
+      mesh.visible = false;
+      scene.remove(mesh);
+      bagPool.push(mesh);
+    }
+
+    // 5-Bag Interlocking Layer Pattern offsets (relative to pallet center 1.12m x 1.28m)
+    // 2 longitudinal bags + 3 transverse bags = 5 bags/layer (8 layers = 40 bags = 1,000 kg)
+    const LAYER_SLOTS = [
+      { dx: -0.24, dz: -0.34, rotY: 0 },
+      { dx:  0.24, dz: -0.34, rotY: 0 },
+      { dx: -0.34, dz:  0.26, rotY: Math.PI / 2 },
+      { dx:  0.00, dz:  0.26, rotY: Math.PI / 2 },
+      { dx:  0.34, dz:  0.26, rotY: Math.PI / 2 }
+    ];
+
+    // Layers per pallet are selectable (STATE.layersPerPallet, 8–12). Each pallet keeps its own
+    // targetLayers so a pallet already moving downstream is not affected by a later change.
+    const BAGS_PER_LAYER = 5;
+
+    // Bag mesh scale [length, height, width] per weight preset (25 kg = 0.64 x 0.17 x 0.42 m)
+    const BAG_SCALE = {
+      20: [0.92, 0.88, 0.94],
+      25: [1.00, 1.00, 1.00],
+      50: [1.14, 1.32, 1.10]
+    };
+    // Stacked layer height follows the bag weight: 0.165 m for 25 kg bags
+    // (slightly less than the 0.17 m bag because filled bags settle when stacked).
+    function layerHeight() {
+      const sy = (BAG_SCALE[STATE.bagWeightKg] || BAG_SCALE[25])[1];
+      return 0.165 * sy;
+    }
+
+    // Hoist top position (empty pallet) and lowest point it can index down to
+    const HOIST_TOP_Y = 3.20;
+    const HOIST_MIN_Y = 0.45;
+    const PALLET_PASS_Y = 0.70; // outfeed conveyor pass height
+
+    // Resize a pallet's stretch-hood skin to match its layer count
+    function sizeHoodSkin(hoodSkin, layers) {
+      const lh = layerHeight();
+      hoodSkin.geometry.dispose();
+      hoodSkin.geometry = new THREE.BoxGeometry(1.15, layers * lh + 0.08, 1.31);
+      hoodSkin.position.set(0, 0.14 + (layers * lh) / 2, 0);
+    }
+
+    // Re-stack a pallet's bags (and its hoist position) after the bag weight changes
+    function restackPallet(p) {
+      const lh = layerHeight();
+      p.stackContainer.children.forEach((m) => {
+        const layer = m.userData.layer ?? 0;
+        m.position.y = 0.14 + (layer + 0.5) * lh;
+      });
+      sizeHoodSkin(p.hoodSkin, p.targetLayers);
+      if (p.state === 'building') {
+        p.y = Math.max(HOIST_MIN_Y, HOIST_TOP_Y - p.layersCompleted * lh);
+        p.group.position.y = p.y;
+        palletizerState.hoistY = p.y;
+        hoistCarriage.position.y = p.y - 0.05;
+      }
+    }
+
+    // Palletizer Marshalling & Hoist State Machine
+    const palletizerState = {
+      marshallingBags: [],     // Bags currently staged on the upper marshalling deck (0..5)
+      pendingSlots: 0,         // Bags gliding into a reserved marshalling slot (not yet staged)
+      nextSlot: 0,             // Layer slot (0..4) assigned to the next bag reaching the palletizer
+      stripperOpen: 0,         // 0 = closed, 1 = fully retracted
+      pusherOffset: 0,         // Row pusher animation stroke
+      currentPallet: null,     // Active pallet building on hoist
+      hoistY: 3.15,            // Current hoist elevation
+      outgoingPallets: []      // Pallets moving through outfeed -> stretch-hooder -> ASRS
+    };
+
+    function createPalletAssembly() {
+      const grp = new THREE.Group();
+      // Wooden pallet base (1.12m x 0.14m x 1.28m)
+      const deckTop = makeBox(1.12, 0.03, 1.28, MAT.woodPallet, 0, 0.125, 0);
+      const deckBot = makeBox(1.12, 0.025, 1.28, MAT.woodPallet, 0, 0.0125, 0);
+      grp.add(deckTop, deckBot);
+      for (let bx = -0.45; bx <= 0.45; bx += 0.45) {
+        for (let bz = -0.52; bz <= 0.52; bz += 0.52) {
+          grp.add(makeBox(0.12, 0.09, 0.12, MAT.woodPallet, bx, 0.07, bz));
+        }
+      }
+
+      // Container for stacked 25 kg bags
+      const stackContainer = new THREE.Group();
+      grp.add(stackContainer);
+
+      // Stretch-hood translucent film skin (hidden until wrapped in Station 4)
+      const targetLayers = STATE.layersPerPallet;
+      const hoodSkin = new THREE.Mesh(new THREE.BoxGeometry(1, 1, 1), MAT.stretchHood);
+      sizeHoodSkin(hoodSkin, targetLayers);
+      hoodSkin.visible = false;
+      grp.add(hoodSkin);
+
+      scene.add(grp);
+      return {
+        group: grp,
+        stackContainer,
+        hoodSkin,
+        targetLayers,      // layers this pallet is built to (8–12)
+        layersCompleted: 0,
+        totalBags: 0,
+        x: 6.1,
+        y: 0.70,
+        z: 0,
+        state: 'building', // 'building' | 'lowering' | 'conveying' | 'hooding' | 'exiting'
+        hoodProgress: 0
+      };
+    }
+
+    // Initialize first pallet inside the palletizer hoist bay
+    function initFirstPallet() {
+      const p = createPalletAssembly();
+      p.x = 6.1;
+      p.y = 3.20;
+      p.group.position.set(p.x, p.y, 0);
+      palletizerState.currentPallet = p;
+      palletizerState.hoistY = 3.20;
+    }
+    initFirstPallet();
+
+    // Update scale of bag mesh when user changes 20kg / 25kg / 50kg preset
+    function applyBagWeightDimensions() {
+      const [sx, sy, sz] = BAG_SCALE[STATE.bagWeightKg] || [1, 1, 1];
+      bagGeometry.dispose();
+      // Recreate geometry smoothly
+      const newGeo = new THREE.BoxGeometry(0.64 * sx, 0.17 * sy, 0.42 * sz);
+      activeBags.forEach((b) => { b.mesh.geometry = newGeo; });
+      palletizerState.marshallingBags.forEach((m) => { m.geometry = newGeo; });
+      if (palletizerState.currentPallet) {
+        palletizerState.currentPallet.stackContainer.children.forEach((m) => { m.geometry = newGeo; });
+      }
+      palletizerState.outgoingPallets.forEach((p) => {
+        p.stackContainer.children.forEach((m) => { m.geometry = newGeo; });
+      });
+      bagPool.forEach((m) => { m.geometry = newGeo; });
+      Object.assign(bagGeometry, newGeo);
+
+      // Layer height follows the new bag height: re-stack every pallet in the line
+      if (palletizerState.currentPallet) restackPallet(palletizerState.currentPallet);
+      palletizerState.outgoingPallets.forEach(restackPallet);
+    }
+
+    /**
+     * Spawn a new 25 kg bag inside the FFS Bagging Machine (X = -10.25m)
+     */
+    function spawnBag() {
+      const mesh = acquireBag();
+      const bagObj = {
+        mesh,
+        phase: 'drop', // 'drop' -> 'convey' -> 'incline' -> 'marshall'
+        t: 0,
+        x: -10.25,
+        y: 1.45,
+        z: 0,
+        rotY: 0,
+        rotZ: 0
+      };
+      mesh.position.set(bagObj.x, bagObj.y, bagObj.z);
+      activeBags.push(bagObj);
+
+      STATE.totalBagsProduced++;
+      updateTelemetryDOM();
+    }
+
+    /**
+     * Step simulation forward by `dt` seconds
+     */
+    function stepSimulation(dt) {
+      // Only the FFS bagging machine follows the throughput setpoint.
+      const baggerFactor = STATE.bagsPerHour / NOMINAL_BPH; // 1.0 at nominal 1,800 bags/hr
+      const cycleDuration = 3600 / STATE.bagsPerHour; // 2.00s at nominal, 1.80s at max design
+      // Conveyors, palletizer, hoist, outfeed & stretch-hooder run at a fixed speed sized for the
+      // 2,000 bags/h max design rate, whatever the bagger setpoint. Lower bagger rates simply
+      // give wider gaps between bags and more idle time downstream.
+      const lineFactor = MAX_DESIGN_BPH / NOMINAL_BPH;
+
+      STATE.simTime += dt;
+      STATE.spawnAccumulator += dt;
+
+      // Line operator patrol (bagger HMI -> palletizer -> stretch-hooder)
+      updateOperator(dt);
+
+      // 1. FFS Bagging Machine Spawn & Heat-Seal Jaw Animation
+      // The form-fill-seal motion runs in the last ffsCycleTime() seconds of each bag interval
+      // (1.30 s at 2,000 bags/h, slower at lower rates); the bag is released when it ends.
+      // Before that the machine dwells (weighing / waiting for the next bag slot).
+      const ffsCycle = ffsCycleTime();
+      const sealU = (STATE.spawnAccumulator - (cycleDuration - ffsCycle)) / ffsCycle;
+      const sealing = sealU > 0 && sealU < 1;
+      const sealWave = sealing ? Math.sin(sealU * Math.PI) : 0;
+      const jawPinch = sealWave * 0.14;
+      jawLeft.position.x = 0.05 + jawPinch;
+      jawRight.position.x = 0.45 - jawPinch;
+      MAT.heatGlow.emissiveIntensity = 0.3 + sealWave * 2.3;
+
+      // Rotate Ø0.90m PE/PP Film Roll proportional to bag throughput
+      filmRollGroup.rotation.z -= dt * 1.15 * baggerFactor;
+
+      if (STATE.spawnAccumulator >= cycleDuration) {
+        STATE.spawnAccumulator -= cycleDuration;
+        spawnBag();
+      }
+
+      // 2. Advance Bags along Conditioning Conveyor, Metal Detector, 30° Incline & Palletizer Turner
+      const beltSpeed = 1.45 * lineFactor; // Fixed line speed (2,000 bags/h design); bag gap varies with bagger rate
+      for (let i = activeBags.length - 1; i >= 0; i--) {
+        const b = activeBags[i];
+
+        if (b.phase === 'drop') {
+          // Drop from FFS jaws (Y=1.45m) onto discharge belt (Y=0.99m) and exit FFS cabinet
+          b.y = Math.max(0.99, b.y - dt * 1.8);
+          b.x += dt * beltSpeed * 0.95;
+          if (b.x >= -8.4) {
+            b.y = 0.99;
+            b.phase = 'convey';
+          }
+        } else if (b.phase === 'convey') {
+          b.x += dt * beltSpeed;
+
+          // Bag flattener compression pulse between X = -7.3m and -5.9m
+          if (b.x > -7.3 && b.x < -5.9) {
+            b.mesh.scale.y = 0.88;
+          } else {
+            b.mesh.scale.y = 1.0;
+          }
+
+          // Transition onto 30° Inclined Conveyor at X = -2.0m
+          if (b.x >= -2.0) {
+            b.phase = 'incline';
+          }
+        } else if (b.phase === 'incline') {
+          // Climb from (-2.0, 0.99) to (+2.5, 3.58)
+          const dx = 4.5;
+          const dy = 2.59;
+          const inclineLen = Math.hypot(dx, dy);
+          const inclineAngle = Math.atan2(dy, dx);
+
+          b.x += Math.cos(inclineAngle) * beltSpeed * dt;
+          const progress = Math.min(1, (b.x - (-2.0)) / dx);
+          b.y = 0.99 + progress * dy;
+          b.rotZ = inclineAngle;
+
+          if (progress >= 1) {
+            b.phase = 'marshall';
+            b.rotZ = 0;
+            b.y = 3.58;
+            // Bags arrive in order, so assign each one its layer slot as it reaches the palletizer
+            b.plannedSlot = palletizerState.nextSlot;
+            palletizerState.nextSlot = (palletizerState.nextSlot + 1) % LAYER_SLOTS.length;
+          }
+        } else if (b.phase === 'marshall') {
+          // Move onto High-Level Palletizer Marshalling Table (X = 2.5m -> 4.6m)
+          b.x += dt * beltSpeed * 1.15;
+
+          // Palletizer 90° Bag Turner (X = 3.0m -> 3.8m): turn only bags bound for a
+          // transverse slot; longitudinal-slot bags pass straight through.
+          // smoothstep eases in/out and clamps outside the zone.
+          const targetRotY = LAYER_SLOTS[b.plannedSlot].rotY;
+          b.rotY = THREE.MathUtils.smoothstep(b.x, 3.0, 3.8) * targetRotY;
+
+          if (b.x >= 4.4) {
+            // Transfer bag into palletizer layer marshalling buffer
+            // Capacity = staged + in-flight bags, so a full layer is never over-booked
+            const occupied = palletizerState.marshallingBags.length + palletizerState.pendingSlots;
+            if (occupied < 5) {
+              const slotIdx = b.plannedSlot;
+              const slot = LAYER_SLOTS[slotIdx];
+              // Alternate 180° pattern every odd layer for interlocking stability
+              const layerIdx = palletizerState.currentPallet ? palletizerState.currentPallet.layersCompleted : 0;
+              const flip = layerIdx % 2 === 1 ? -1 : 1;
+
+              // Glide into the slot instead of teleporting / snapping 90°
+              b.phase = 'slotting';
+              b.t = 0;
+              b.slotIdx = slotIdx;
+              b.from = { x: b.x, z: b.z, rotY: b.rotY };
+              b.to = { x: 4.55 + slot.dx * 0.7, z: slot.dz * flip, rotY: slot.rotY };
+              palletizerState.pendingSlots++;
+              palletizerState.pusherOffset = 1.0; // Trigger row pusher stroke
+            } else {
+              // Hold at X = 4.35m until stripper plate deposits current 5-bag layer
+              b.x = 4.35;
+            }
+          }
+        } else if (b.phase === 'slotting') {
+          // Eased glide + yaw from the marshalling belt into the reserved layer slot
+          const SLOT_TIME = 0.35 / Math.max(0.25, lineFactor);
+          b.t = Math.min(1, b.t + dt / SLOT_TIME);
+          const e = THREE.MathUtils.smoothstep(b.t, 0, 1);
+          b.x = THREE.MathUtils.lerp(b.from.x, b.to.x, e);
+          b.z = THREE.MathUtils.lerp(b.from.z, b.to.z, e);
+          b.rotY = THREE.MathUtils.lerp(b.from.rotY, b.to.rotY, e);
+
+          if (b.t >= 1) {
+            b.mesh.position.set(b.to.x, 3.58, b.to.z);
+            b.mesh.rotation.set(0, b.to.rotY, 0);
+            palletizerState.pendingSlots--;
+            b.mesh.userData.slot = b.slotIdx; // keep slot with the bag for stripper & stacking
+            palletizerState.marshallingBags.push(b.mesh);
+            activeBags.splice(i, 1);
+            updateTelemetryDOM();
+            continue;
+          }
+        }
+
+        b.mesh.position.set(b.x, b.y, b.z);
+        b.mesh.rotation.set(0, b.rotY, b.rotZ);
+      }
+
+      // 3. Palletizer Row Pusher & Stripper Plate Layer Drop Kinematics
+      if (palletizerState.pusherOffset > 0) {
+        palletizerState.pusherOffset = Math.max(0, palletizerState.pusherOffset - dt * 2.5 * lineFactor);
+        rowPusher.position.z = -0.78 + Math.sin(palletizerState.pusherOffset * Math.PI) * 0.45;
+      }
+
+      const curPal = palletizerState.currentPallet;
+      if (curPal && curPal.state === 'building' && palletizerState.marshallingBags.length === 5) {
+        // Animate stripper apron plates opening and depositing 5-bag layer onto hoist
+        palletizerState.stripperOpen = Math.min(1, palletizerState.stripperOpen + dt * 2.4 * lineFactor);
+        stripperLeft.position.x = 5.75 - palletizerState.stripperOpen * 0.58;
+        stripperRight.position.x = 6.45 + palletizerState.stripperOpen * 0.58;
+
+        // Slide marshalling bags over the deposit bay X = 6.1m
+        palletizerState.marshallingBags.forEach((m, idx) => {
+          const slot = LAYER_SLOTS[m.userData.slot ?? idx];
+          const flip = curPal.layersCompleted % 2 === 1 ? -1 : 1;
+          m.position.x = THREE.MathUtils.lerp(m.position.x, 6.1 + slot.dx, 0.25);
+          m.position.z = slot.dz * flip;
+        });
+
+        if (palletizerState.stripperOpen >= 0.98) {
+          // Commit all 5 bags onto the pallet stack container
+          const layerIdx = curPal.layersCompleted;
+          const flip = layerIdx % 2 === 1 ? -1 : 1;
+          const lh = layerHeight();
+          const stackY = 0.14 + (layerIdx + 0.5) * lh;
+
+          palletizerState.marshallingBags.forEach((m, idx) => {
+            const slot = LAYER_SLOTS[m.userData.slot ?? idx];
+            scene.remove(m);
+            m.userData.layer = layerIdx; // remembered so the stack can be re-spaced on weight change
+            m.position.set(slot.dx, stackY, slot.dz * flip);
+            m.rotation.set(0, slot.rotY, 0);
+            curPal.stackContainer.add(m);
+          });
+          palletizerState.marshallingBags.length = 0;
+
+          curPal.layersCompleted++;
+          curPal.totalBags += 5;
+
+          // Index hoist downward by 1 layer height so top of stack stays just below stripper plates
+          const targetHoistY = Math.max(HOIST_MIN_Y, HOIST_TOP_Y - curPal.layersCompleted * lh);
+          palletizerState.hoistY = targetHoistY;
+          curPal.y = targetHoistY;
+          curPal.group.position.y = targetHoistY;
+          hoistCarriage.position.y = targetHoistY - 0.05;
+
+          // Check if the pallet has reached its selected layer count (8–12 layers)
+          if (curPal.layersCompleted >= curPal.targetLayers) {
+            curPal.state = 'lowering';
+          }
+          updateTelemetryDOM();
+        }
+      } else {
+        // Close stripper apron plates smoothly
+        palletizerState.stripperOpen = Math.max(0, palletizerState.stripperOpen - dt * 2.8 * lineFactor);
+        stripperLeft.position.x = 5.75 - palletizerState.stripperOpen * 0.58;
+        stripperRight.position.x = 6.45 + palletizerState.stripperOpen * 0.58;
+      }
+
+      // 4. Lower Completed Pallet to 0.70m Pass Elevation & Dispatch to Stretch-Hooder
+      if (curPal && curPal.state === 'lowering') {
+        // Move to the 0.70 m pass height (down normally; up if a tall 50 kg stack went below it)
+        const hoistStep = dt * 1.4 * lineFactor;
+        const toPass = PALLET_PASS_Y - curPal.y;
+        curPal.y += Math.sign(toPass) * Math.min(Math.abs(toPass), hoistStep);
+        curPal.group.position.y = curPal.y;
+        hoistCarriage.position.y = curPal.y - 0.05;
+
+        if (Math.abs(curPal.y - PALLET_PASS_Y) < 0.001) {
+          curPal.state = 'conveying';
+          palletizerState.outgoingPallets.push(curPal);
+          // Immediately raise hoist and feed a fresh empty pallet from side magazine
+          initFirstPallet();
+          updateTelemetryDOM();
+        }
+      }
+
+      // 5. Outgoing Pallets -> Stretch-Hooder Cycle -> ASRS Outfeed
+      let hooderOccupied = false;
+      for (let i = palletizerState.outgoingPallets.length - 1; i >= 0; i--) {
+        const p = palletizerState.outgoingPallets[i];
+        const palSpeed = 0.85 * lineFactor;
+
+        if (p.state === 'conveying') {
+          p.x += palSpeed * dt;
+          p.group.position.x = p.x;
+
+          // Enter Stretch-Hooder Portal Center (X = 11.3m)
+          if (p.x >= 11.3) {
+            p.x = 11.3;
+            p.group.position.x = 11.3;
+            p.state = 'hooding';
+            p.hoodProgress = 0;
+          }
+        } else if (p.state === 'hooding') {
+          hooderOccupied = true;
+          p.hoodProgress += dt * 0.42 * lineFactor;
+
+          // Animated Overhead 4-Corner Gripper Carriage descending from Y=4.15m to Y=0.75m
+          const u = Math.min(1, p.hoodProgress);
+          const stroke = u < 0.65 ? (u / 0.65) : (1 - (u - 0.65) / 0.35);
+          const carriageY = 4.15 - stroke * 3.38;
+          gripperCarriage.position.y = carriageY;
+
+          // Expand 4 corner grippers outward to stretch elastic tubular film
+          const spread = stroke > 0.05 ? 0.07 : 0;
+          gripperCorners.forEach((gc) => {
+            gc.mesh.position.x = gc.sx * (0.56 + spread);
+            gc.mesh.position.z = gc.sz * (0.62 + spread);
+          });
+
+          // Show dynamic stretching film sleeve pulling down over the 8-layer bag stack
+          if (u < 0.65) {
+            const topY = 4.15;
+            const sleeveH = Math.max(0.15, topY - carriageY);
+            activeHoodSleeve.visible = true;
+            activeHoodSleeve.scale.y = sleeveH;
+            activeHoodSleeve.position.y = sleeveH / 2;
+            hoodReelTop.rotation.x += dt * 1.8 * lineFactor;
+            hoodReelBot.rotation.x += dt * 1.8 * lineFactor;
+          } else {
+            activeHoodSleeve.visible = false;
+            p.hoodSkin.visible = true; // Permanent glossy stretch hood applied to pallet
+          }
+
+          if (p.hoodProgress >= 1.0) {
+            gripperCarriage.position.y = 4.15;
+            activeHoodSleeve.visible = false;
+            p.state = 'exiting';
+            STATE.totalPalletsWrapped++;
+            updateTelemetryDOM();
+          }
+        } else if (p.state === 'exiting') {
+          p.x += palSpeed * 1.1 * dt;
+          p.group.position.x = p.x;
+
+          // Recycle pallet once it exits ASRS outfeed conveyor (X > 17.2m)
+          if (p.x > 17.2) {
+            p.stackContainer.children.forEach((bagMesh) => releaseBag(bagMesh));
+            scene.remove(p.group);
+            palletizerState.outgoingPallets.splice(i, 1);
+          }
+        }
+      }
+
+      if (!hooderOccupied) {
+        gripperCarriage.position.y = THREE.MathUtils.lerp(gripperCarriage.position.y, 4.15, 0.15);
+        activeHoodSleeve.visible = false;
+      }
+    }
+
+    /**
+     * ============================================================================
+     * 11. 3D PROJECTED ENGINEERING CALLOUT PINS & SPEC CARD
+     * ============================================================================
+     */
+    const calloutLayer = document.getElementById('callout-layer');
+    const specCard = document.getElementById('spec-card');
+    const pinElements = [];
+
+    STATIONS.forEach((st) => {
+      const el = document.createElement('div');
+      el.className = 'callout-pin';
+      el.innerHTML = `
+        <div class="callout-badge">
+          <span class="font-mono-tech text-sky-300">${st.num}</span>
+          <span>${st.name}</span>
+        </div>
+        <div class="callout-stem"></div>
+        <div class="callout-dot"></div>
+      `;
+      el.addEventListener('click', (e) => {
+        e.stopPropagation();
+        selectStationSpec(st.id);
+      });
+      calloutLayer.appendChild(el);
+      pinElements.push({ station: st, el });
+    });
+
+    function selectStationSpec(id) {
+      const st = STATIONS.find((s) => s.id === id);
+      if (!st) return;
+      STATE.activeSpecId = id;
+
+      pinElements.forEach(({ station, el }) => {
+        el.classList.toggle('active', station.id === id);
+      });
+
+      document.getElementById('spec-tag').textContent = st.tag;
+      document.getElementById('spec-title').textContent = `${st.num}. ${st.name}`;
+      document.getElementById('spec-oem').textContent = st.oem;
+      document.getElementById('spec-desc').textContent = st.desc;
+
+      const metricsEl = document.getElementById('spec-metrics');
+      metricsEl.innerHTML = st.metrics.map((m) => `
+        <div class="bg-slate-950/70 px-2 py-1 rounded">
+          <div class="text-[9px] text-slate-400 uppercase">${m.label}</div>
+          <div class="text-slate-100 font-semibold">${m.val}</div>
+        </div>
+      `).join('');
+
+      specCard.classList.remove('hidden');
+      // Phones: collapse the side panel so the station card isn't covered
+      if (isSmallScreen() && typeof setPanelMinimized === 'function') setPanelMinimized(true);
+      tweenCameraTo(st.camPos, st.camTarget);
+    }
+
+    document.getElementById('close-spec-btn').addEventListener('click', () => {
+      STATE.activeSpecId = null;
+      specCard.classList.add('hidden');
+      pinElements.forEach(({ el }) => el.classList.remove('active'));
+    });
+
+    function updateProjectedPins() {
+      if (!STATE.showPins) {
+        calloutLayer.style.display = 'none';
+        return;
+      }
+      calloutLayer.style.display = 'block';
+
+      const w = window.innerWidth;
+      const h = window.innerHeight;
+      const proj = new THREE.Vector3();
+
+      pinElements.forEach(({ station, el }) => {
+        proj.copy(station.pos).project(camera);
+        // Hide if behind camera
+        if (proj.z > 1) {
+          el.style.opacity = '0';
+          el.style.pointerEvents = 'none';
+          return;
+        }
+        const sx = (proj.x * 0.5 + 0.5) * w;
+        const sy = (-(proj.y * 0.5) + 0.5) * h;
+        el.style.left = `${sx}px`;
+        el.style.top = `${sy}px`;
+        el.style.opacity = '1';
+        el.style.pointerEvents = 'auto';
+      });
+    }
+
+    /**
+     * ============================================================================
+     * 12. CAMERA PRESET TWEENING & VIEW / ENVIRONMENT SWITCHERS
+     * ============================================================================
+     */
+    const CAM_PRESETS = {
+      hero:       { pos: new THREE.Vector3(1.5, 9.2, 23.5),  target: new THREE.Vector3(1.2, 2.3, 0) },
+      ffs:        { pos: new THREE.Vector3(-15.5, 5.4, 9.5), target: new THREE.Vector3(-10.2, 3.6, 0) },
+      conveyor:   { pos: new THREE.Vector3(-3.2, 4.6, 9.2),  target: new THREE.Vector3(-2.5, 1.8, 0) },
+      palletizer: { pos: new THREE.Vector3(4.5, 6.6, 10.2),  target: new THREE.Vector3(5.6, 2.7, 0) },
+      hooder:     { pos: new THREE.Vector3(15.2, 5.5, 9.0),  target: new THREE.Vector3(11.3, 2.6, 0) },
+      top:        { pos: new THREE.Vector3(1.2, 28.0, 0.01), target: new THREE.Vector3(1.2, 0.0, 0) }
+    };
+
+    let camTween = null;
+
+    function tweenCameraTo(targetPos, targetLookAt) {
+      camTween = {
+        startPos: camera.position.clone(),
+        endPos: targetPos.clone(),
+        startTarget: controls.target.clone(),
+        endTarget: targetLookAt.clone(),
+        progress: 0
+      };
+    }
+
+    function applyViewMode(mode) {
+      STATE.viewMode = mode;
+
+      // X-Ray Cutaway makes machine enclosures and hoppers translucent
+      const isXray = mode === 'xray';
+      xrayMaterials.forEach((m) => {
+        m.opacity = isXray ? 0.22 : 1.0;
+        m.depthWrite = !isXray;
+        m.needsUpdate = true;
+      });
+
+      // Heatmap mode highlights conveyor throughput velocity & bottleneck load
+      const isHeatmap = mode === 'heatmap';
+      const rate = STATE.bagsPerHour;
+      heatmapMeshes.forEach(({ mesh }) => {
+        mesh.material.opacity = isHeatmap ? 0.68 : 0.0;
+        if (rate >= MAX_DESIGN_BPH) {
+          mesh.material.color.setHex(0xef4444); // At maximum design capacity (Red)
+        } else if (rate > NOMINAL_BPH) {
+          mesh.material.color.setHex(0xf59e0b); // Above nominal, below max design (Amber)
+        } else if (rate >= NOMINAL_BPH * 0.85) {
+          mesh.material.color.setHex(0x22c55e); // Nominal operating band (Green)
+        } else {
+          mesh.material.color.setHex(0x38bdf8); // Under-capacity turndown (Cyan)
+        }
+      });
+    }
+
+    function applyEnvPreset(preset) {
+      STATE.envPreset = preset;
+      if (preset === 'highbay') {
+        scene.background.setHex(0x0d1522);
+        scene.fog.color.setHex(0x0d1522);
+        dirLight.intensity = 2.1;
+        hemiLight.intensity = 0.85;
+        MAT.floor.color.setHex(0xffffff);
+      } else if (preset === 'blueprint') {
+        scene.background.setHex(0x0a192f);
+        scene.fog.color.setHex(0x0a192f);
+        dirLight.intensity = 1.65;
+        hemiLight.intensity = 1.1;
+        MAT.floor.color.setHex(0x93c5fd);
+      } else if (preset === 'night') {
+        scene.background.setHex(0x05080f);
+        scene.fog.color.setHex(0x05080f);
+        dirLight.intensity = 1.05;
+        hemiLight.intensity = 0.45;
+        MAT.floor.color.setHex(0xcbd5e1);
+      }
+    }
+
+    /**
+     * ============================================================================
+     * 13. HUD CONTROLS & TELEMETRY BINDINGS
+     * ============================================================================
+     */
+    function updateTelemetryDOM() {
+      const rate = STATE.bagsPerHour;
+      const weight = STATE.bagWeightKg;
+      const tonnage = (rate * weight) / 1000;
+      const cycle = 3600 / rate;
+      const bagsPerPallet = STATE.layersPerPallet * BAGS_PER_LAYER;
+      const pltPerHr = rate / bagsPerPallet;
+
+      // Pallet layer selector summary (bags & net weight per pallet)
+      document.getElementById('layer-summary').textContent =
+        `${bagsPerPallet} bags • ${(bagsPerPallet * weight).toLocaleString()} kg`;
+
+      document.getElementById('slider-rate-val').textContent = rate.toLocaleString();
+
+      // Operating band badge relative to nominal (1,800) and max design (2,000) capacity
+      const statusEl = document.getElementById('slider-rate-status');
+      let band;
+      if (rate >= MAX_DESIGN_BPH) band = ['MAX DESIGN', 'bg-red-500/20 text-red-300'];
+      else if (rate > NOMINAL_BPH) band = ['ABOVE NOMINAL', 'bg-amber-500/20 text-amber-300'];
+      else if (rate === NOMINAL_BPH) band = ['NOMINAL', 'bg-emerald-500/20 text-emerald-300'];
+      else band = ['TURNDOWN', 'bg-sky-500/20 text-sky-300'];
+      statusEl.textContent = band[0];
+      statusEl.className = `ml-1 px-1.5 py-0.5 rounded text-[9px] font-semibold ${band[1]}`;
+      document.getElementById('kpi-rate').innerHTML = `${rate.toLocaleString()} <span class="text-[10px] font-normal text-slate-400">bags/h</span>`;
+      document.getElementById('kpi-tonnage').innerHTML = `${tonnage.toFixed(1)} <span class="text-[10px] font-normal text-slate-400">t/h</span>`;
+      document.getElementById('kpi-cycle').innerHTML = `${ffsCycleTime(rate).toFixed(2)} <span class="text-[10px] font-normal text-slate-400">s</span>`;
+      document.getElementById('kpi-interval').textContent = `bag every ${cycle.toFixed(2)} s`;
+      document.getElementById('kpi-pltrate').innerHTML = `${pltPerHr.toFixed(1)} <span class="text-[10px] font-normal text-slate-400">plt/h</span>`;
+
+      document.getElementById('cnt-bags').textContent = STATE.totalBagsProduced.toLocaleString();
+      document.getElementById('cnt-pallets').textContent = STATE.totalPalletsWrapped.toLocaleString();
+
+      const curPal = palletizerState.currentPallet;
+      const palLayers = curPal ? curPal.targetLayers : STATE.layersPerPallet;
+      const layerNum = curPal ? Math.min(palLayers, curPal.layersCompleted + 1) : 1;
+      const staged = palletizerState.marshallingBags.length;
+      const totalOnPal = curPal ? curPal.totalBags + staged : 0;
+      const pct = Math.min(100, (totalOnPal / (palLayers * BAGS_PER_LAYER)) * 100);
+
+      document.getElementById('cnt-layer').textContent = `Layer ${layerNum}/${palLayers} (${staged}/${BAGS_PER_LAYER} bags)`;
+      document.getElementById('pallet-progress-bar').style.width = `${pct}%`;
+
+      if (STATE.viewMode === 'heatmap') {
+        applyViewMode('heatmap');
+      }
+    }
+
+    // Throughput Rate Slider
+    const rateSlider = document.getElementById('rate-slider');
+    rateSlider.addEventListener('input', (e) => {
+      STATE.bagsPerHour = parseInt(e.target.value, 10);
+      updateTelemetryDOM();
+    });
+
+    // Play / Pause Button
+    const btnPlay = document.getElementById('btn-play');
+    btnPlay.addEventListener('click', () => {
+      STATE.isPlaying = !STATE.isPlaying;
+      document.getElementById('play-icon').textContent = STATE.isPlaying ? '❚❚' : '▶';
+      document.getElementById('play-label').textContent = STATE.isPlaying ? 'Pause' : 'Resume';
+      btnPlay.classList.toggle('bg-emerald-600', STATE.isPlaying);
+      btnPlay.classList.toggle('bg-amber-600', !STATE.isPlaying);
+    });
+
+    // Single-Step Cycle Button
+    document.getElementById('btn-step').addEventListener('click', () => {
+      STATE.isPlaying = false;
+      document.getElementById('play-icon').textContent = '▶';
+      document.getElementById('play-label').textContent = 'Resume';
+      btnPlay.classList.remove('bg-emerald-600');
+      btnPlay.classList.add('bg-amber-600');
+      STATE.stepRequested = true;
+    });
+
+    // Time-Warp Buttons (1x, 3x, 8x)
+    document.querySelectorAll('.warp-btn').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        STATE.timeWarp = parseInt(btn.dataset.warp, 10);
+        document.querySelectorAll('.warp-btn').forEach((b) => {
+          b.classList.remove('active', 'bg-sky-600', 'text-white');
+          b.classList.add('text-slate-400');
+        });
+        btn.classList.add('active', 'bg-sky-600', 'text-white');
+        btn.classList.remove('text-slate-400');
+      });
+    });
+
+    // View Mode Buttons (Production, X-Ray, Heatmap)
+    document.querySelectorAll('.view-btn').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        document.querySelectorAll('.view-btn').forEach((b) => {
+          b.classList.remove('active', 'bg-sky-600', 'text-white');
+          b.classList.add('text-slate-300');
+        });
+        btn.classList.add('active', 'bg-sky-600', 'text-white');
+        btn.classList.remove('text-slate-300');
+        applyViewMode(btn.dataset.view);
+      });
+    });
+
+    // Camera Preset Buttons
+    document.querySelectorAll('.cam-btn').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        document.querySelectorAll('.cam-btn').forEach((b) => {
+          b.classList.remove('active', 'bg-sky-600', 'text-white', 'shadow');
+          b.classList.add('text-slate-300');
+        });
+        btn.classList.add('active', 'bg-sky-600', 'text-white', 'shadow');
+        btn.classList.remove('text-slate-300');
+
+        const preset = CAM_PRESETS[btn.dataset.cam];
+        if (preset) tweenCameraTo(preset.pos, preset.target);
+      });
+    });
+
+    // Palletizer Layer Count Buttons (8–12 layers)
+    document.querySelectorAll('.layer-btn').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const layers = parseInt(btn.dataset.layers, 10);
+        STATE.layersPerPallet = layers;
+        document.querySelectorAll('.layer-btn').forEach((b) => {
+          b.classList.remove('active', 'bg-sky-600', 'text-white', 'border-sky-400');
+          b.classList.add('bg-slate-800/80', 'text-slate-300', 'border-slate-700');
+        });
+        btn.classList.add('active', 'bg-sky-600', 'text-white', 'border-sky-400');
+        btn.classList.remove('bg-slate-800/80', 'text-slate-300', 'border-slate-700');
+
+        // Apply to the pallet being built now; pallets already downstream keep their count
+        const curPal = palletizerState.currentPallet;
+        if (curPal && curPal.state === 'building') {
+          curPal.targetLayers = layers;
+          sizeHoodSkin(curPal.hoodSkin, layers);
+          // Already at/over the new count: release this pallet now; staged bags start the next one
+          if (curPal.layersCompleted >= layers) {
+            curPal.state = 'lowering';
+          }
+        }
+        updateTelemetryDOM();
+      });
+    });
+
+    // Bag Weight Preset Buttons (20kg / 25kg / 50kg)
+    document.querySelectorAll('.weight-btn').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        STATE.bagWeightKg = parseInt(btn.dataset.weight, 10);
+        document.querySelectorAll('.weight-btn').forEach((b) => {
+          b.classList.remove('active', 'bg-sky-600', 'text-white', 'border-sky-400');
+          b.classList.add('bg-slate-800/80', 'text-slate-300', 'border-slate-700');
+        });
+        btn.classList.add('active', 'bg-sky-600', 'text-white', 'border-sky-400');
+        btn.classList.remove('bg-slate-800/80', 'text-slate-300', 'border-slate-700');
+        applyBagWeightDimensions();
+        drawBagLabel(); // reprint the weight badge on the bags
+        updateTelemetryDOM();
+      });
+    });
+
+    // Environment Lighting Preset Buttons
+    document.querySelectorAll('.env-btn').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        document.querySelectorAll('.env-btn').forEach((b) => {
+          b.classList.remove('active', 'bg-sky-600', 'text-white');
+          b.classList.add('bg-slate-800', 'text-slate-300');
+        });
+        btn.classList.add('active', 'bg-sky-600', 'text-white');
+        btn.classList.remove('bg-slate-800', 'text-slate-300');
+        applyEnvPreset(btn.dataset.env);
+      });
+    });
+
+    // Safety Guards & Callout Pins Checkboxes
+    document.getElementById('chk-guards').addEventListener('change', (e) => {
+      STATE.showGuards = e.target.checked;
+      safetyGuardGroup.visible = STATE.showGuards;
+    });
+
+    document.getElementById('chk-pins').addEventListener('change', (e) => {
+      STATE.showPins = e.target.checked;
+    });
+
+    // Collapsible Telemetry Panel
+    const togglePanelBtn = document.getElementById('toggle-panel-btn');
+    const telemetryBody = document.getElementById('telemetry-body');
+    let panelMinimized = false;
+    function setPanelMinimized(min) {
+      panelMinimized = min;
+      telemetryBody.style.display = panelMinimized ? 'none' : 'block';
+      togglePanelBtn.textContent = panelMinimized ? 'Expand' : 'Minimize';
+      // Drop the title row's divider & spacing when collapsed so the bar is compact
+      togglePanelBtn.parentElement.classList.toggle('pb-2.5', !panelMinimized);
+      togglePanelBtn.parentElement.classList.toggle('mb-2.5', !panelMinimized);
+      togglePanelBtn.parentElement.classList.toggle('border-b', !panelMinimized);
+    }
+    togglePanelBtn.addEventListener('click', () => {
+      setPanelMinimized(!panelMinimized);
+      // On phones the panel and the station card share the screen: close the card when expanding
+      if (!panelMinimized && isSmallScreen()) document.getElementById('close-spec-btn').click();
+    });
+    // Phones start with the panel collapsed so the 3D model is visible
+    if (isSmallScreen()) setPanelMinimized(true);
+
+    // Keep the side panel and station card between the header and the bottom dock,
+    // whatever height those wrap to (phones, tablets, Google Sites embed frames)
+    const hudHeader = document.getElementById('hud-header');
+    const hudFooter = document.getElementById('hud-footer');
+    const telemetryPanel = document.getElementById('telemetry-panel');
+    function layoutHud() {
+      const top = hudHeader.getBoundingClientRect().bottom + 8;
+      const bottom = hudFooter.getBoundingClientRect().top - 8;
+      const maxH = Math.max(120, bottom - top);
+      [telemetryPanel, specCard].forEach((el) => {
+        el.style.top = `${top}px`;
+        el.style.maxHeight = `${maxH}px`;
+      });
+    }
+    layoutHud();
+    if (window.ResizeObserver) {
+      const ro = new ResizeObserver(layoutHud);
+      ro.observe(hudHeader);
+      ro.observe(hudFooter);
+    }
+
+    // Full-screen button: only shown where the browser / embedding page allows it
+    const btnFullscreen = document.getElementById('btn-fullscreen');
+    if (document.fullscreenEnabled) {
+      btnFullscreen.classList.remove('hidden');
+      btnFullscreen.addEventListener('click', () => {
+        if (document.fullscreenElement) document.exitFullscreen();
+        else document.documentElement.requestFullscreen().catch(() => {});
+      });
+    }
+
+    // Pre-seed initial line bags so the line looks active immediately upon load
+    for (let k = 0; k < 6; k++) {
+      stepSimulation(1.8);
+    }
+
+    /**
+     * ============================================================================
+     * 14. MAIN ANIMATION LOOP & RESIZE HANDLER
+     * ============================================================================
+     */
+    const clock = new THREE.Clock();
+
+    function animate() {
+      requestAnimationFrame(animate);
+
+      const rawDt = Math.min(clock.getDelta(), 0.05);
+
+      if (STATE.isPlaying) {
+        stepSimulation(rawDt * STATE.timeWarp);
+      } else if (STATE.stepRequested) {
+        STATE.stepRequested = false;
+        const oneCycle = 3600 / STATE.bagsPerHour;
+        // Advance in sub-steps for clean physics/collision transitions
+        for (let s = 0; s < 10; s++) {
+          stepSimulation(oneCycle / 10);
+        }
+      }
+
+      // Smooth damped camera preset transition
+      if (camTween) {
+        camTween.progress = Math.min(1, camTween.progress + rawDt * 2.2);
+        const ease = 1 - Math.pow(1 - camTween.progress, 3);
+        camera.position.lerpVectors(camTween.startPos, camTween.endPos, ease);
+        controls.target.lerpVectors(camTween.startTarget, camTween.endTarget, ease);
+        if (camTween.progress >= 1) camTween = null;
+      }
+
+      controls.update();
+      updateProjectedPins();
+      renderer.render(scene, camera);
+    }
+
+    window.addEventListener('resize', () => {
+      camera.aspect = window.innerWidth / window.innerHeight;
+      camera.fov = fovForAspect(camera.aspect);
+      camera.updateProjectionMatrix();
+      renderer.setSize(window.innerWidth, window.innerHeight);
+      layoutHud();
+    });
+
+    window.onload = function () {
+      updateTelemetryDOM();
+      animate();
+    };
+  </script>
+</body>
+</html>
